@@ -16,7 +16,7 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.4.0a1).**
+> **Status: alpha (0.5.0a1).**
 > - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), and MAE and RMSE (regression).
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
@@ -29,7 +29,8 @@ Research Rigor checks selected properties of data-driven experiments against the
 |---|---|---|
 | Ranking from CSV inputs (IR, recommender systems) | Automated: input and label probes, evidence checks, Recall@k / nDCG@k recomputation | Constructed test pipelines and the bundled demo |
 | Classification / regression with CSV inputs | Automated: data checks, prediction-dependence and target-use probes, and recomputation of accuracy, precision, recall, F1 (binary, macro, micro), MAE and RMSE, joined by id with a declared missing-prediction policy. Probability metrics (ROC AUC, log loss) and multilabel tasks are not recomputed yet | Constructed test pipelines with hand-calculated values |
-| Split overlap | Automated: exact ID, row and group overlap. No near-duplicate or semantic matching | Constructed test pipelines |
+| Split overlap | Automated: exact ID, row and group overlap between files (`scan`). With a sample manifest, `check` also tests declared role rules (e.g. training subjects unseen in the probe set), derived-sample lineage, and byte-identical files across roles. No near-duplicate or semantic matching | Constructed test pipelines |
+| File-based data (images, audio) and model checkpoints | Automated: a manifest's files and `pipeline.dependencies` are hashed into every run, so changed files or weights make runs and claims stale; missing files are findings | Constructed test pipelines |
 | Proxy features | Automated screening: exact-value heuristic that lists candidates, not verdicts | Constructed test pipelines |
 | Candidate sets (sampled vs. full corpus) | Declared, not verified | — |
 | Biometrics, NLP, vision, forecasting | Guided review by the agent, plus the checks above on exported CSV metadata, scores or predictions | Not yet trialled on real projects |

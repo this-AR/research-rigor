@@ -20,9 +20,10 @@ from pathlib import Path
 from typing import Any
 
 from .contract import Contract
+from .manifest import asset_digest, manifests
 from .util import atomic_write_json, new_id, now_iso, read_json, sha256_file, sha256_path
 
-PLACEHOLDER = re.compile(r"\{(input:[A-Za-z0-9_\-]+|out|python)\}")
+PLACEHOLDER = re.compile(r"\{(input:[A-Za-z0-9_\-]+|dep:[^}]+|out|python)\}")
 TAIL = 4000
 
 
@@ -34,13 +35,18 @@ def rigor_dir(root: Path) -> Path:
     return root / ".rigor"
 
 
-def resolve_argv(argv: list[str], input_paths: dict[str, Path], out_dir: Path) -> list[str]:
+def resolve_argv(argv: list[str], input_paths: dict[str, Path], out_dir: Path,
+                 deps: dict[str, Path] | None = None) -> list[str]:
     def sub(m: re.Match) -> str:
         key = m.group(1)
         if key == "out":
             return str(out_dir)
         if key == "python":
             return sys.executable
+        if key.startswith("dep:"):
+            if key[4:] not in (deps or {}):
+                raise RunError(f"argv references {key[4:]!r}, which is not in pipeline.dependencies")
+            return str(deps[key[4:]])
         iid = key.split(":", 1)[1]
         if iid not in input_paths:
             raise RunError(f"argv references unknown input {iid!r}")
@@ -116,6 +122,12 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
         p = (root / rel)
         code_records.append({"path": rel, "sha256": sha256_path(p) if p.exists() else None})
 
+    # Files the run depends on but does not copy (model checkpoints, embeddings...), and the files
+    # a manifest lists: hashing only the CSV of paths would not notice changed images or weights.
+    dep_paths = {rel: (root / rel).resolve() for rel in pipe.get("dependencies") or []}
+    dep_records = [{"path": rel, "sha256": sha256_path(p) if p.exists() else None} for rel, p in dep_paths.items()]
+    asset_records = [asset_digest(contract, m) for m in manifests(contract) if m.get("asset_col")]
+
     # isolated: run in a fresh folder holding only the declared code, so files the
     # program left in the project earlier (caches, stale outputs) are out of reach.
     workdir = root
@@ -129,7 +141,7 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
             elif src.is_file():
                 (workdir / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(src, workdir / rel)
-    argv = resolve_argv(pipe["argv"], input_paths, out_dir)
+    argv = resolve_argv(pipe["argv"], input_paths, out_dir, dep_paths)
     env = dict(os.environ)
     env.update({k: str(v) for k, v in (pipe.get("env") or {}).items()})
     timeout = float(pipe.get("timeout_s", 600))
@@ -181,6 +193,8 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
         "argv_template": pipe["argv"],
         "inputs": input_records,
         "code": code_records,
+        "dependencies": dep_records,
+        "assets": asset_records,
         "env_overrides": sorted((pipe.get("env") or {}).keys()),
         "environment": {"python": platform.python_version(), "platform": platform.platform()},
         "exit_code": exit_code,
@@ -225,6 +239,15 @@ def staleness(contract: Contract, manifest: dict) -> list[str]:
         cur = sha256_path(p) if p.exists() else None
         if cur != rec.get("sha256"):
             why.append(f"code {rec['path']} changed since the run")
+    for rec in manifest.get("dependencies", []):
+        p = root / rec["path"]
+        if (sha256_path(p) if p.exists() else None) != rec.get("sha256"):
+            why.append(f"dependency {rec['path']} changed since the run")
+    by_input = {m["input"]: m for m in manifests(contract) if m.get("asset_col")}
+    for rec in manifest.get("assets", []):
+        m = by_input.get(rec["manifest"])
+        if m is None or asset_digest(contract, m)["sha256"] != rec["sha256"]:
+            why.append(f"asset files listed in manifest {rec['manifest']} changed since the run")
     for o in manifest.get("outputs", []):
         if o.get("sha256"):
             p = root / o["path"]

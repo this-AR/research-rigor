@@ -19,8 +19,22 @@ Read this before interpreting a surprising result. Each entry says what the chec
 - **Outcomes:** never modeled. A label column only takes part in row comparison if you don't exclude it.
 - **Cannot establish:** whether an overlap is wrong. That depends on the task: an unseen-subject claim forbids subject overlap, while a biometric gallery/probe design needs it. It also doesn't find near-duplicates.
 
+## Manifests (`rigor check`, when the contract declares `manifests`)
+- **Tests:**
+  - sample ids are unique and non-empty;
+  - every role is declared;
+  - parent chains end at an original;
+  - every listed file exists and matches its recorded hash;
+  - for each `disjoint` rule, no unit value (or original, for lineage) and no byte-identical file is shared between the named roles.
+- **Outcomes:** never read.
+- **Coverage:** every row and every listed file. A row in a disjoint role with an empty unit value makes that rule `inconclusive`. A missing file is a finding, so it can't silently leave the population.
+- **Cannot establish:**
+  - near-duplicates such as resized, re-encoded or paraphrased copies, unless the manifest links them through parent ids;
+  - adjacent video frames or other related samples that the declared unit doesn't group;
+  - that the manifest describes what the program actually read.
+
 ## run (`rigor run`)
-- **Records:** the command (an argument list, no shell), the input and code SHA-256 hashes, the exit code, the outputs in a fresh folder, and files written outside that folder.
+- **Records:** the command (an argument list, no shell), the SHA-256 hashes of the inputs, code, `pipeline.dependencies` and every manifest-listed file, the exit code, the outputs in a fresh folder, and files written outside that folder.
 - **Complete only if:** the exit code is 0 and every declared output exists.
 - **Cannot establish:** which files the program actually opened. It runs with your privileges and is not a sandbox.
 
@@ -47,7 +61,7 @@ Read this before interpreting a surprising result. Each entry says what the chec
 
 ## CLAIM-BINDING (`rigor claim` + `rigor check`)
 - **Tests:** a reported value is the number recorded under a named key by a complete, unmodified, current run. For `recall_at_k` and `ndcg_at_k`, the value is recomputed from that run's ranking and label files under the declared k, aggregation and empty-relevance policy. For `accuracy`, `precision`, `recall`, `f1`, `mae` and `rmse`, it is recomputed from the run's predictions joined by id to the target file, under the declared averaging, classes, positive class, zero-division value and missing-prediction policy. Prediction ids outside the target file, or values outside the declared classes, make the claim inconclusive.
-- **Stale when:** the contract, an input, the code or the output file changed after the run.
+- **Stale when:** the contract, an input, the code, a dependency (e.g. a checkpoint), a manifest-listed file or the output file changed after the run.
 - **Two separate comparisons:** the claim's `decimals` affect only *reported vs. recorded*. Metric identity (*recorded vs. recomputed*) uses the raw recorded value, with a tolerance of half a unit in the last decimal the artifact itself wrote. Changing the display precision can't make a wrong metric pass.
 - **Cannot establish:** that the declared candidate policy was the one used, or that the logs weren't edited by their author. That needs independent or protected evaluation. Metrics without a built-in recomputation come out `inconclusive`: the binding is checked, the definition is not.
 

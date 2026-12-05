@@ -60,8 +60,9 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `…evaluation_inputs` | input ids | Label files (qrels, targets). They can't also be model inputs. Probe one of their columns. |
 | `pipeline.scope` | `full_procedure`, `inference_only` | Whether `argv` re-fits the model (so a probe covers training), or only scores with an existing model (so training-time use is not covered). |
 | `pipeline.workdir` | `isolated`, `project` | `isolated` (recommended) runs each execution in a fresh folder that holds only the files in `pipeline.code`, so caches and stale files in the project can't influence probes. List every file or folder the program imports in `code`. `project` runs in the project folder. |
-| `pipeline.argv` | list of strings | Run without a shell. Placeholders: `{input:ID}` (the probe swaps in modified copies), `{out}` (a fresh folder per run; write every output and cache there), `{python}` (the interpreter rigor runs under). |
+| `pipeline.argv` | list of strings | Run without a shell. Placeholders: `{input:ID}` (the probe swaps in modified copies), `{dep:PATH}` (a declared dependency), `{out}` (a fresh folder per run; write every output and cache there), `{python}` (the interpreter rigor runs under). |
 | `pipeline.code` | paths | Hashed, so a code change makes runs and claims stale. |
+| `pipeline.dependencies` | paths, optional | Files or folders the run reads but that aren't code: model checkpoints, embeddings, lexicons. Hashed into every run (a change makes it stale) but not copied; pass them with `{dep:PATH}` in `argv`, which becomes the absolute path. |
 | `pipeline.outputs[].path` | relative path | Must stay inside the run's `{out}` folder: absolute paths and `..` are rejected, so a run can't claim files that it didn't write. |
 | `pipeline.outputs[].format` | `ranking_csv` (query_id,item_id,rank), `predictions_csv` (id,prediction), `json` | Probes compare `ranking_csv` and `predictions_csv`; claims read `json`. |
 | `required_outputs[].split` | `development`, `final`, `single_labeled_set` | **Required.** Which data the number comes from. |
@@ -81,6 +82,36 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
 | `…empty_relevance_policy` | `exclude_and_count`, `count_as_zero` | How queries with no relevant items are handled. |
 | `unresolved` | list of strings | Open questions. Each one keeps the outcome at "insufficient evidence"; delete it once resolved. |
+
+## Sample manifests (`manifests`, optional)
+
+A manifest is an input table that says which samples play which role. It doesn't have to contain the raw media. Use one when the unit of independence (subject, session, document, video, patient) is not the row, or when the data are files such as images.
+
+```json
+"manifests": [{
+  "input": "samples", "sample_id": "sample_id", "role": "role",
+  "roles": ["train", "gallery", "probe"],
+  "parent_col": "parent_id",
+  "asset_col": "path", "asset_sha256_col": "sha256",
+  "disjoint": [
+    {"roles": ["train", "gallery"], "column": "subject_id"},
+    {"roles": ["train", "probe"],   "column": "subject_id"},
+    {"roles": ["train", "probe"],   "lineage": true}
+  ]
+}]
+```
+
+| Field | Meaning |
+|---|---|
+| `input` | A declared input (CSV) with one row per sample. |
+| `sample_id`, `role` | Columns holding a unique id and the sample's role. |
+| `roles` | Every role value allowed. Any other value is a finding. |
+| `parent_col` (optional) | The sample a crop, augmentation or chunk was derived from. Lineage follows it to the original. |
+| `asset_col` (optional) | Path of the sample's file, relative to the project root. Every listed file is checked, and hashed into each run, so a changed image makes runs stale. |
+| `asset_sha256_col` (optional) | Expected SHA-256 of each file. A mismatch is a finding. |
+| `disjoint` | Pairs (or sets) of roles that must not share a unit: `column` names the unit (e.g. `subject_id`), or `"lineage": true` requires that no sample in one role derive from the same original as a sample in another. |
+
+Overlap between roles that no `disjoint` rule names is allowed. In biometric verification, the gallery and probe sets usually share subjects by design, while the training subjects must be unseen. Declare exactly the rule the claim needs.
 
 ## Classification example (`required_outputs` entry)
 

@@ -15,7 +15,7 @@ compatibility: >-
   dependencies). Online failure research needs web access. Without either, follow
   the guided review.
 metadata:
-  version: "0.4.0a1"
+  version: "0.5.0a1"
 ---
 
 # Research Rigor
@@ -61,6 +61,8 @@ Ask the user only about gaps that change the scientific claim.
 - `rigor scan --train A.csv --test B.csv --id ID [--group UNIT]`: exact ID, row and group overlap between splits, with no sampling.
 
 Report what you see as observations. Whether something is a violation depends on the declared setup.
+
+When the unit of independence isn't the row (subjects, sessions, documents, videos), or the data are files such as images, declare a sample manifest in the contract (`references/contract.md`), with `disjoint` rules for exactly the roles the claim needs kept apart. `rigor check` then tests those rules, lineage and the files themselves.
 
 ### Phase C: Research known failures
 1. Read `references/failure-modes.md`, a seed catalog by stage and domain.

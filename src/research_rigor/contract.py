@@ -279,6 +279,35 @@ def validate(c: Contract) -> list[Problem]:
         if "zero_division" in ro and ro["zero_division"] not in (0, 1):
             out.append(Problem(f"{p}.zero_division", "error", "zero_division must be 0 or 1"))
 
+    # Sample manifests: which samples play which role, and which roles must not share a unit.
+    for i, m in enumerate(d.get("manifests") or []):
+        p = f"manifests[{i}]"
+        if not isinstance(m, dict) or c.input(m.get("input", "")) is None:
+            out.append(Problem(f"{p}.input", "error", "a manifest must name a declared input"))
+            continue
+        cols = columns.get(m["input"]) or []
+        for field in ("sample_id", "role"):
+            need(bool(m.get(field)), f"{p}.{field}", f"declare the {field} column")
+        for field in ("sample_id", "role", "parent_col", "asset_col", "asset_sha256_col"):
+            if m.get(field) and cols and m[field] not in cols:
+                out.append(Problem(f"{p}.{field}", "error", f"column {m[field]!r} not in input {m['input']!r}"))
+        roles = m.get("roles")
+        if not (isinstance(roles, list) and roles and all(isinstance(r, str) and r for r in roles)):
+            out.append(Problem(f"{p}.roles", "missing", "list the role values this manifest may contain"))
+            roles = []
+        for k, rule in enumerate(m.get("disjoint") or []):
+            rp = f"{p}.disjoint[{k}]"
+            rs = rule.get("roles") if isinstance(rule, dict) else None
+            if not (isinstance(rs, list) and len(set(rs)) >= 2 and set(rs) <= set(roles)):
+                out.append(Problem(f"{rp}.roles", "error", "name at least two distinct declared roles"))
+            if isinstance(rule, dict) and bool(rule.get("lineage")) == bool(rule.get("column")):
+                out.append(Problem(rp, "error", "give exactly one of 'column' or 'lineage': true"))
+            elif isinstance(rule, dict) and rule.get("column") and cols and rule["column"] not in cols:
+                out.append(Problem(f"{rp}.column", "error", f"column {rule['column']!r} not in input {m['input']!r}"))
+    for k, rel in enumerate((d.get("pipeline") or {}).get("dependencies") or []):
+        if not (c.root / rel).exists():
+            out.append(Problem(f"pipeline.dependencies[{k}]", "error", f"dependency not found: {rel}"))
+
     for j, item in enumerate(d.get("unresolved") or []):
         out.append(Problem(f"unresolved[{j}]", "missing", f"unresolved: {item}"))
     return out

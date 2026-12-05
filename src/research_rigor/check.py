@@ -15,6 +15,7 @@ from typing import Any
 
 from .claims import check_claim, load_claims
 from .contract import Contract, validate
+from .manifest import check_manifests
 from .probe import list_probes
 from .runs import load_run, staleness
 
@@ -151,6 +152,8 @@ def run_check(contract: Contract) -> dict[str, Any]:
         for ref in refs:
             for oid in outs:
                 findings.append(_probe_finding(contract, ref, oid, rule="LABEL-USE"))
+
+    findings += check_manifests(contract)
 
     claims = load_claims(contract)
     for c in claims:
