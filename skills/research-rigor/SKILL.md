@@ -69,7 +69,7 @@ Report what you see as observations. Whether something is a violation depends on
    - **Deep audit** (only when the user asks for one, or a high-stakes result has unexplained anomalies): if your host can run subagents (Claude Code's Agent tool, Codex subagents, and others), dispatch one researcher per stage group in parallel, using `assets/researcher-prompt.md` with the pipeline card filled in. Otherwise, run the searches yourself.
 
    Stop searching when new results repeat earlier ones. Record which searches produced a hypothesis that was actually detected, so the effort can be judged afterwards.
-4. Merge the results into a **hypothesis list**. Each item gets:
+3. Merge the results into a **hypothesis list**. Each item gets:
    - a failure mode;
    - why it could apply here;
    - its source (a URL, or "catalog");
