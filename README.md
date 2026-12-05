@@ -16,19 +16,19 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.3.0a1).**
-> - **CLI support:** CSV inputs; ranking and prediction outputs; Recall@k and nDCG@k recomputation.
+> **Status: alpha (0.4.0a1).**
+> - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), and MAE and RMSE (regression).
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
 
 ## What research is this for?
 
-Research Rigor checks selected properties of data-driven experiments against their declared inputs, recorded runs and reported metrics. Automated support currently covers CSV data checks, controlled comparisons of ranking or prediction outputs, and Recall@k/nDCG@k recomputation. Other metrics and pipeline properties get explicitly limited or guided review.
+Research Rigor checks selected properties of data-driven experiments against their declared inputs, recorded runs and reported metrics. Automated support currently covers CSV data checks, controlled comparisons of ranking or prediction outputs, and recomputation of Recall@k/nDCG@k, accuracy/precision/recall/F1 and MAE/RMSE. Other metrics and pipeline properties get explicitly limited or guided review.
 
 | Area | What runs | How it has been tested |
 |---|---|---|
 | Ranking from CSV inputs (IR, recommender systems) | Automated: input and label probes, evidence checks, Recall@k / nDCG@k recomputation | Constructed test pipelines and the bundled demo |
-| Classification / regression with CSV inputs | Automated: data checks and prediction-dependence probes. Metric formulas are **not** recomputed: claims are bound to the run, but their definition is reported as unchecked | Constructed test pipelines |
+| Classification / regression with CSV inputs | Automated: data checks, prediction-dependence and target-use probes, and recomputation of accuracy, precision, recall, F1 (binary, macro, micro), MAE and RMSE, joined by id with a declared missing-prediction policy. Probability metrics (ROC AUC, log loss) and multilabel tasks are not recomputed yet | Constructed test pipelines with hand-calculated values |
 | Split overlap | Automated: exact ID, row and group overlap. No near-duplicate or semantic matching | Constructed test pipelines |
 | Proxy features | Automated screening: exact-value heuristic that lists candidates, not verdicts | Constructed test pipelines |
 | Candidate sets (sampled vs. full corpus) | Declared, not verified | — |

@@ -209,3 +209,99 @@ def compare_outputs(a, b, fmt: str, k: int | None = None) -> dict:
     if fmt == "ranking_csv":
         return compare_rankings(a, b, k)
     return compare_predictions(a, b)
+
+
+def read_targets(path: Path, id_col: str, target_col: str) -> dict[str, str]:
+    """id -> target value (whitespace-trimmed strings). The target file defines the evaluation population."""
+    out: dict[str, str] = {}
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        if not {id_col, target_col} <= set(reader.fieldnames or []):
+            raise OutputError(f"{path.name}: target needs columns {sorted({id_col, target_col})}")
+        for line_no, r in enumerate(reader, start=2):
+            key = r[id_col].strip()
+            if key in out:
+                raise OutputError(f"{path.name}:{line_no}: an id appears twice")
+            out[key] = r[target_col].strip()
+    return out
+
+
+def _aligned(predictions: dict[str, str], targets: dict[str, str], missing_policy: str):
+    """Join by id, never by row position. Extra prediction ids are an error: they are outside the
+    declared evaluation population. Missing ones follow missing_policy ('error' or 'count_as_wrong')."""
+    preds = {k.strip(): v.strip() for k, v in predictions.items()}
+    extra = set(preds) - set(targets)
+    if extra:
+        raise OutputError(f"{len(extra)} prediction ids are not in the target file (outside the evaluation population)")
+    missing = [i for i in targets if i not in preds]
+    if missing and missing_policy != "count_as_wrong":
+        raise OutputError(f"{len(missing)} target ids have no prediction (missing_prediction_policy: error)")
+    return [(targets[i], preds.get(i)) for i in sorted(targets)], len(missing)
+
+
+CLASSIFICATION_METRICS = {"accuracy", "precision", "recall", "f1"}
+REGRESSION_METRICS = {"mae", "rmse"}
+
+
+def classification_metric(predictions: dict[str, str], targets: dict[str, str], *, metric: str,
+                          missing_prediction_policy: str, average: str | None = None,
+                          positive_class: str | None = None, classes: list[str] | None = None,
+                          zero_division: float | None = None) -> dict:
+    """Single-label classification. A missing prediction (count_as_wrong) matches no class.
+    precision/recall/f1: average 'binary' (positive_class only), 'macro' (unweighted mean over the
+    declared classes) or 'micro' (pooled counts). zero_division is the value of 0/0."""
+    pairs, n_missing = _aligned(predictions, targets, missing_prediction_policy)
+    if not pairs:
+        raise OutputError("the target file is empty")
+    if classes is not None:
+        vocab = {str(c) for c in classes}
+        bad = {v for pair in pairs for v in pair if v is not None} - vocab
+        if bad:
+            raise OutputError(f"{len(bad)} target or prediction values are not in the declared classes")
+    base = {"n_scored": len(pairs), "n_missing_predictions": n_missing}
+    if metric == "accuracy":
+        return {"value": sum(t == p for t, p in pairs) / len(pairs), **base}
+    if metric not in CLASSIFICATION_METRICS:
+        raise OutputError(f"unsupported classification metric {metric!r}")
+
+    def ratio(a, b):
+        return a / b if b else float(zero_division)
+
+    def counts(c):
+        tp = sum(t == c and p == c for t, p in pairs)
+        fp = sum(t != c and p == c for t, p in pairs)
+        fn = sum(t == c and p != c for t, p in pairs)
+        return tp, fp, fn
+
+    def score(tp, fp, fn):
+        p, r = ratio(tp, tp + fp), ratio(tp, tp + fn)
+        # F1 from counts (2tp / (2tp+fp+fn)) so 0/0 follows zero_division too
+        return {"precision": p, "recall": r, "f1": ratio(2 * tp, 2 * tp + fp + fn)}[metric]
+
+    if average == "binary":
+        return {"value": score(*counts(str(positive_class))), **base}
+    if average == "macro":
+        per = [score(*counts(str(c))) for c in classes]
+        return {"value": sum(per) / len(per), **base}
+    if average == "micro":
+        tot = [sum(x) for x in zip(*(counts(str(c)) for c in classes))]
+        return {"value": score(*tot), **base}
+    raise OutputError(f"unsupported average {average!r}")
+
+
+def regression_metric(predictions: dict[str, str], targets: dict[str, str], *, metric: str) -> dict:
+    """MAE or RMSE over every target id; every value must be a finite number."""
+    pairs, _ = _aligned(predictions, targets, "error")
+    try:
+        errs = [float(p) - float(t) for t, p in pairs]
+    except ValueError:
+        raise OutputError("a target or prediction value is not a number") from None
+    if not errs or not all(math.isfinite(e) for e in errs):
+        raise OutputError("regression values must be finite numbers, and the target file must not be empty")
+    if metric == "mae":
+        value = sum(abs(e) for e in errs) / len(errs)
+    elif metric == "rmse":
+        value = math.sqrt(sum(e * e for e in errs) / len(errs))
+    else:
+        raise OutputError(f"unsupported regression metric {metric!r}")
+    return {"value": value, "n_scored": len(errs), "n_missing_predictions": 0}

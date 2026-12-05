@@ -68,12 +68,32 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | A *declaration* of which items the ranker could choose from. `check` records it but doesn't verify it: no candidate inventory is checked. |
 | `…query_population` | `{"input": ID, "column": COL}`, optional | The exact query set the metric averages over, read from an input rather than inferred from the outputs. Without it, the population is every query in the label file (including judged queries with no relevant item) plus every ranked query. |
 | `information_policy.label_columns` | `input.column`, optional | Label columns of an evaluation input when no `relevance` definition names them (e.g. a `target` column). Label use is probed on these columns; if none are known, label use is reported as inconclusive. |
-| `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k` | Metrics that `check` recomputes from the run's ranking and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
+| `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k`; `accuracy`, `precision`, `recall`, `f1`; `mae`, `rmse` | Metrics that `check` recomputes from the run's own outputs and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
+| `…predictions_output` (classification, regression) | a `predictions_csv` output id | The predictions the metric is computed from. Probes are checked against this output. |
+| `…target` | `{"input": ID, "id_col": COL, "target_col": COL}` | The true values. Predictions join to it by id, never by row position. Every id in it is in the evaluation population; a prediction id that isn't in it makes recomputation fail. `target_col` is a label column: probe it, and it can't be a model input. |
+| `…missing_prediction_policy` | `error`, `count_as_wrong` | What a target id with no prediction does. `mae` and `rmse` allow only `error`. A missing prediction matches no class. |
+| `…average` (precision, recall, f1) | `binary`, `macro`, `micro` | `binary` scores `positive_class` only; `macro` is the unweighted mean over `classes`; `micro` pools the counts over `classes`. |
+| `…classes` (precision, recall, f1) | list of labels | The class vocabulary. A target or prediction outside it makes recomputation fail. |
+| `…positive_class` | one of `classes` | Required with `average: binary`. |
+| `…zero_division` | `0`, `1` | The value used when a ratio is 0/0 (e.g. no predictions of a class). |
 | `…gain` (nDCG only) | `linear`, `exponential` | gain = g, or 2^g − 1. The two differ whenever grades go above 1. The ideal DCG uses every judged relevant item of the query, cut at k. |
 | `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. When declared, it is a label column: probe it too. |
 | `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
 | `…empty_relevance_policy` | `exclude_and_count`, `count_as_zero` | How queries with no relevant items are handled. |
 | `unresolved` | list of strings | Open questions. Each one keeps the outcome at "insufficient evidence"; delete it once resolved. |
+
+## Classification example (`required_outputs` entry)
+
+Labels `[1, 0, 0, 0]` and predictions `[1, 1, 0, 0]` give accuracy 0.75, binary F1 (positive class `1`) 2/3, and macro F1 11/15. The three are different metrics of the same run, so the definition decides which one a number is.
+
+```json
+{"id": "primary_f1", "metric": "f1", "split": "final", "average": "binary", "positive_class": "1",
+ "classes": ["0", "1"], "zero_division": 0, "missing_prediction_policy": "error",
+ "predictions_output": "pred",
+ "target": {"input": "labels", "id_col": "id", "target_col": "label"}}
+```
+
+`predictions_csv` has columns `id,prediction`. Values are compared as trimmed strings, so `1` and `1.0` are different classes.
 
 ## Rules that trip people up
 

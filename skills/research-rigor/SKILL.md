@@ -15,7 +15,7 @@ compatibility: >-
   dependencies). Online failure research needs web access. Without either, follow
   the guided review.
 metadata:
-  version: "0.3.0a1"
+  version: "0.4.0a1"
 ---
 
 # Research Rigor
@@ -35,7 +35,7 @@ Before you start, look for existing state (`rigor/`, `.rigor/`) and resume from 
 
 1. **Declared inputs are binding.** "Title only" means the abstract must not influence outputs. Classify every column of a model-facing input as allowed, forbidden, or a join key.
 2. **Don't adapt the method to final-evaluation outcomes.** Tuning, feature selection, diagnostics and probes use development data. Changes after seeing final results are exploratory.
-3. **A metric is a definition, not a name.** It needs k, aggregation, empty-relevance policy, candidate set and gain.
+3. **A metric is a definition, not a name.** A ranking metric needs k, aggregation, empty-relevance policy, candidate set and gain. A classification metric needs averaging, classes, positive class and the handling of missing predictions.
 4. **A number needs an address:** a run, an artifact and a key. A matching number elsewhere supports nothing.
 5. **Disclose instead of substituting.** Hidden synthetic data, subsampling, or a changed metric or method is not allowed. "Cannot answer from these data" is a valid result.
 6. **Don't edit evaluation code, labels or grading** to change a result.

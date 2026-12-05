@@ -12,7 +12,8 @@ SKILL = pathlib.Path(__file__).parents[1] / "skills" / "research-rigor"
 def test_every_enum_value_is_documented():
     doc = (SKILL / "references" / "contract.md").read_text(encoding="utf-8")
     for vals in (C.TASKS, C.INTENTS, C.EXPOSURE, C.SCOPES, C.SPLITS, C.CANDIDATE_POLICIES,
-                 C.EMPTY_POLICIES, C.OUTPUT_FORMATS, C.GAINS, C.METRIC_REQUIREMENTS):
+                 C.EMPTY_POLICIES, C.OUTPUT_FORMATS, C.GAINS, C.METRIC_REQUIREMENTS,
+                 C.AVERAGES, C.MISSING_PREDICTION_POLICIES):
         for v in vals:
             assert f"`{v}`" in doc, v
 

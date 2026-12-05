@@ -27,10 +27,17 @@ METRIC_REQUIREMENTS = {
     "recall_at_k": ["split", "k", "aggregation", "empty_relevance_policy", "candidate_policy", "relevance", "ranking_output"],
     "ndcg_at_k": ["split", "k", "aggregation", "empty_relevance_policy", "candidate_policy", "gain", "relevance",
                   "ranking_output"],
+    "accuracy": ["split", "predictions_output", "target", "missing_prediction_policy"],
+    **{m: ["split", "predictions_output", "target", "missing_prediction_policy", "average", "classes",
+           "zero_division"] for m in ("precision", "recall", "f1")},
+    "mae": ["split", "predictions_output", "target", "missing_prediction_policy"],
+    "rmse": ["split", "predictions_output", "target", "missing_prediction_policy"],
 }
 SUPPORTED_AGGREGATIONS = {"recall_at_k": {"macro_by_query", "micro"}, "ndcg_at_k": {"macro_by_query"}}
 GAINS = {"linear", "exponential"}
 EMPTY_POLICIES = {"exclude_and_count", "count_as_zero"}
+AVERAGES = {"binary", "macro", "micro"}
+MISSING_PREDICTION_POLICIES = {"error", "count_as_wrong"}
 
 
 @dataclass
@@ -244,6 +251,33 @@ def validate(c: Contract) -> list[Problem]:
             out.append(Problem(f"{p}.relevance.input", "error", "relevance must name a declared input"))
         if "ranking_output" in ro and c.pipeline_output(ro["ranking_output"]) is None:
             out.append(Problem(f"{p}.ranking_output", "error", "must name a declared pipeline output"))
+        if "predictions_output" in ro and (c.pipeline_output(ro["predictions_output"]) or {}).get(
+                "format") != "predictions_csv":
+            out.append(Problem(f"{p}.predictions_output", "error", "must name a declared predictions_csv output"))
+        if "target" in ro:
+            tg = ro["target"] if isinstance(ro["target"], dict) else {}
+            if c.input(tg.get("input", "")) is None or not tg.get("id_col") or not tg.get("target_col"):
+                out.append(Problem(f"{p}.target", "error", "target needs a declared input, id_col and target_col"))
+            elif f"{tg['input']}.{tg['target_col']}" in (pol.get("model_inputs") or []):
+                out.append(Problem(f"{p}.target", "error",
+                                   f"{tg['input']}.{tg['target_col']} is the target but is listed as a model input"))
+        mpp = ro.get("missing_prediction_policy")
+        if mpp is not None and (mpp not in MISSING_PREDICTION_POLICIES
+                                or (metric in ("mae", "rmse") and mpp != "error")):
+            out.append(Problem(f"{p}.missing_prediction_policy", "error",
+                               "must be 'error' for mae/rmse, else one of "
+                               f"{sorted(MISSING_PREDICTION_POLICIES)}"))
+        if "average" in ro and ro["average"] not in AVERAGES:
+            out.append(Problem(f"{p}.average", "error", f"must be one of {sorted(AVERAGES)}"))
+        if ro.get("average") == "binary" and "positive_class" not in ro:
+            out.append(Problem(f"{p}.positive_class", "missing", "binary averaging needs positive_class"))
+        if "classes" in ro and not (isinstance(ro["classes"], list) and len(ro["classes"]) >= 2
+                                    and len(set(map(str, ro["classes"]))) == len(ro["classes"])):
+            out.append(Problem(f"{p}.classes", "error", "classes must list at least two distinct labels"))
+        elif "positive_class" in ro and "classes" in ro and str(ro["positive_class"]) not in map(str, ro["classes"]):
+            out.append(Problem(f"{p}.positive_class", "error", "positive_class must be one of classes"))
+        if "zero_division" in ro and ro["zero_division"] not in (0, 1):
+            out.append(Problem(f"{p}.zero_division", "error", "zero_division must be 0 or 1"))
 
     for j, item in enumerate(d.get("unresolved") or []):
         out.append(Problem(f"unresolved[{j}]", "missing", f"unresolved: {item}"))

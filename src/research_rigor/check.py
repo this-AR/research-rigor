@@ -35,7 +35,9 @@ def model_outputs(contract: Contract) -> list[str]:
     """Outputs whose dependence matters: the rankings behind required metrics, else every
     ranking/prediction output. A probe of some other output (a diagnostic) covers nothing."""
     pipe_outs = {o.get("id"): o.get("format") for o in (contract.data.get("pipeline") or {}).get("outputs", [])}
-    used = [ro["ranking_output"] for ro in contract.data.get("required_outputs") or [] if ro.get("ranking_output")]
+    used = [ro.get("ranking_output") or ro.get("predictions_output")
+            for ro in contract.data.get("required_outputs") or []
+            if ro.get("ranking_output") or ro.get("predictions_output")]
     outs = used or [oid for oid, fmt in pipe_outs.items() if fmt in ("ranking_csv", "predictions_csv")]
     return list(dict.fromkeys(outs))
 
@@ -50,6 +52,9 @@ def label_refs(contract: Contract, iid: str) -> list[str]:
         if rel.get("input") == iid:
             # grades are labels too: a ranker can read them without reading the item IDs
             refs += [f"{iid}.{rel[k]}" for k in ("item_col", "grade_col") if rel.get(k)]
+        tg = ro.get("target") if isinstance(ro.get("target"), dict) else {}
+        if tg.get("input") == iid and tg.get("target_col"):
+            refs.append(f"{iid}.{tg['target_col']}")
     return list(dict.fromkeys(refs))
 
 
@@ -142,7 +147,7 @@ def run_check(contract: Contract) -> dict[str, Any]:
             findings.append(_finding("LABEL-USE", iid, "inconclusive",
                                      f"which column of {iid} holds the labels is not declared, so label "
                                      "use cannot be probed", action="declare it via required_outputs[]."
-                                     "relevance or information_policy.label_columns"))
+                                     "relevance, required_outputs[].target or information_policy.label_columns"))
         for ref in refs:
             for oid in outs:
                 findings.append(_probe_finding(contract, ref, oid, rule="LABEL-USE"))

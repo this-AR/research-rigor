@@ -138,6 +138,33 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
                         "fix the metric code or the declared definition")
         return done("pass", f"{claim['value']} is {ro['metric']}@{ro['k']} of run {claim['run_id']}, "
                     "recomputed from its outputs")
+    if ro.get("metric") in O.CLASSIFICATION_METRICS | O.REGRESSION_METRICS:
+        try:
+            preds = O.read_predictions(output_path(root, run, ro["predictions_output"]))
+            tg = ro["target"]
+            tg_rec = next(i for i in run["inputs"] if i["id"] == tg["input"])
+            targets = O.read_targets(root / tg_rec["path"], tg["id_col"], tg["target_col"])
+            if ro["metric"] in O.REGRESSION_METRICS:
+                res = O.regression_metric(preds, targets, metric=ro["metric"])
+            else:
+                res = O.classification_metric(
+                    preds, targets, metric=ro["metric"], missing_prediction_policy=ro["missing_prediction_policy"],
+                    average=ro.get("average"), positive_class=ro.get("positive_class"),
+                    classes=ro.get("classes"), zero_division=ro.get("zero_division"))
+        except (KeyError, StopIteration, O.OutputError, TypeError) as e:
+            return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
+                        "complete the output definition in the contract, or fix the outputs", None)
+        f["evidence"]["recomputed"] = res
+        tol = recorded_tolerance(recorded)
+        f["evidence"]["identity_tolerance"] = tol
+        how = ", ".join(f"{k}={ro[k]}" for k in ("average", "positive_class", "missing_prediction_policy") if k in ro)
+        if abs(res["value"] - float(recorded)) > tol:
+            return done("finding",
+                        f"the run recorded {recorded}, but {ro['metric']} ({how}) recomputed from its predictions "
+                        f"and the target file is {res['value']}: the reported number is not the declared metric",
+                        "fix the metric code or the declared definition")
+        return done("pass", f"{claim['value']} is {ro['metric']} ({how}) of run {claim['run_id']}, "
+                    "recomputed from its predictions and the target file")
     return done("inconclusive", f"value is bound to run {claim['run_id']}, but metric {ro.get('metric')!r} "
                 "has no built-in recomputation, so its definition is unchecked",
                 "check the metric definition by hand on a small example", None)
