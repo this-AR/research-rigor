@@ -128,8 +128,8 @@ def run_probe(contract: Contract, refs: list[str], output_id: str, *, repeats: i
               seed: int = 0) -> dict[str, Any]:
     root = contract.root
     out_decl = contract.pipeline_output(output_id)
-    if out_decl is None or out_decl.get("format") not in ("ranking_csv", "predictions_csv"):
-        raise ProbeError("probe needs a declared ranking_csv or predictions_csv output to compare")
+    if out_decl is None or out_decl.get("format") not in ("ranking_csv", "predictions_csv", "pair_scores_csv"):
+        raise ProbeError("probe needs a declared ranking_csv, predictions_csv or pair_scores_csv output to compare")
     fmt = out_decl["format"]
     pol = contract.data.get("information_policy") or {}
     by_input: dict[str, list[str]] = {}

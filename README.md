@@ -16,14 +16,14 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.5.1a1).**
-> - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), and MAE and RMSE (regression).
+> **Status: alpha (0.6.0a1).**
+> - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), MAE and RMSE (regression), and FMR and FNMR at a threshold (biometric verification).
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
 
 ## What research is this for?
 
-Research Rigor checks selected properties of data-driven experiments against their declared inputs, recorded runs and reported metrics. Automated support currently covers CSV data checks, controlled comparisons of ranking or prediction outputs, and recomputation of Recall@k/nDCG@k, accuracy/precision/recall/F1 and MAE/RMSE. Other metrics and pipeline properties get explicitly limited or guided review.
+Research Rigor checks selected properties of data-driven experiments against their declared inputs, recorded runs and reported metrics. Automated support currently covers CSV data checks, controlled comparisons of ranking or prediction outputs, and recomputation of Recall@k/nDCG@k, accuracy/precision/recall/F1, MAE/RMSE and FMR/FNMR. Other metrics and pipeline properties get explicitly limited or guided review.
 
 | Area | What runs | How it has been tested |
 |---|---|---|
@@ -33,7 +33,9 @@ Research Rigor checks selected properties of data-driven experiments against the
 | File-based data (images, audio) and model checkpoints | Automated: a manifest's files and `pipeline.dependencies` are hashed into every run, so changed files or weights make runs and claims stale; missing files are findings | Constructed test pipelines |
 | Proxy features | Automated screening: exact-value heuristic that lists candidates, not verdicts | Constructed test pipelines |
 | Candidate sets (sampled vs. full corpus) | Declared, not verified | — |
-| Biometrics, NLP, vision, forecasting | Guided review by the agent, plus the checks above on exported CSV metadata, scores or predictions | Not yet trialled on real projects |
+| Biometric verification | Automated: FMR and FNMR at a declared threshold, recomputed from exported pair scores against a ground-truth pair list, with score direction, failed-comparison policy and threshold provenance; probes of the genuine/impostor labels; with a manifest, training-vs-gallery/probe identity rules. EER, ROC and identification are not built in | Constructed test pipelines; not yet trialled on a real project |
+| Image classification | Automated: a manifest of image files plus classification metrics (above); a class-index mapping that doesn't match the declared classes is caught | Constructed test pipelines; not yet trialled on a real project |
+| NLP, forecasting, other vision tasks | Guided review by the agent, plus the checks above on exported CSV metadata, scores or predictions | Not yet trialled on real projects |
 | Nondeterministic training | Probes come out inconclusive | — |
 
 A pipeline that reads images or text can still be checked automatically if it exports CSV score or prediction tables. A CSV pipeline can still hide training-time or temporal leakage that a column probe can't establish.

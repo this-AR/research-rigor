@@ -221,6 +221,8 @@ def read_output(path: Path, fmt: str):
         return read_ranking(path)
     if fmt == "predictions_csv":
         return read_predictions(path)
+    if fmt == "pair_scores_csv":  # compared like predictions: pair_id -> score
+        return {p: s for p, (_, _, s) in read_pair_scores(path).items()}
     raise OutputError(f"cannot compare outputs of format {fmt!r}")
 
 
@@ -315,3 +317,73 @@ def regression_metric(predictions: dict[str, str], targets: dict[str, str], *, m
     else:
         raise OutputError(f"unsupported regression metric {metric!r}")
     return {"value": value, "n_scored": len(errs), "n_missing_predictions": 0}
+
+
+VERIFICATION_METRICS = {"fmr_at_threshold", "fnmr_at_threshold"}
+
+
+def read_pair_scores(path: Path) -> dict[str, tuple[str, str, str]]:
+    """pair_scores_csv: columns pair_id, sample_a, sample_b, score. pair_id -> (a, b, score). An empty score
+    means the comparison failed (e.g. no template). Self-comparisons and a repeated pair of samples are errors."""
+    seen_pairs: dict[frozenset, int] = {}
+    out: dict[str, tuple[str, str, str]] = {}
+    for ln, r in csv_rows(path, {"pair_id", "sample_a", "sample_b", "score"}):
+        if not r["pair_id"] or r["pair_id"] in out:
+            raise OutputError(f"{path.name}:{ln}: empty or repeated pair_id")
+        if r["sample_a"] == r["sample_b"]:
+            raise OutputError(f"{path.name}:{ln}: a sample is compared with itself")
+        key = frozenset((r["sample_a"], r["sample_b"]))
+        if key in seen_pairs:
+            raise OutputError(f"{path.name}:{ln}: the same two samples are compared again (first on line "
+                              f"{seen_pairs[key]})")
+        seen_pairs[key] = ln
+        out[r["pair_id"]] = (r["sample_a"], r["sample_b"], r["score"])
+    return out
+
+
+def read_pair_truth(path: Path, pairs: dict) -> dict[str, tuple[str, str, str]]:
+    """pair_id -> (sample_a, sample_b, relation) from the ground-truth file. It defines the pair population."""
+    cols = {pairs["pair_col"], pairs["sample_a_col"], pairs["sample_b_col"], pairs["relation_col"]}
+    return _unique(path, ((ln, r[pairs["pair_col"]], (r[pairs["sample_a_col"]], r[pairs["sample_b_col"]],
+                                                       r[pairs["relation_col"]]))
+                          for ln, r in csv_rows(path, cols)), "pair")
+
+
+def verification_rate(scores: dict[str, tuple[str, str, str]], truth: dict[str, tuple[str, str, str]], *,
+                      metric: str, genuine: str, impostor: str, threshold: float, score_direction: str,
+                      missing_score_policy: str) -> dict:
+    """FMR = impostor pairs accepted / impostor pairs; FNMR = genuine pairs rejected / genuine pairs.
+    Accepted: score >= threshold (higher_is_match) or score <= threshold (lower_is_match).
+    A missing or failed score is a rejection under 'count_as_rejected' (it can't produce a false match,
+    but it is a false non-match), and an error under 'error'. Every truth pair is in the population."""
+    extra = set(scores) - set(truth)
+    if extra:
+        raise OutputError(f"{len(extra)} scored pair ids are not in the ground-truth pairs")
+    mismatched = [p for p in scores if {scores[p][0], scores[p][1]} != {truth[p][0], truth[p][1]}]
+    if mismatched:
+        raise OutputError(f"{len(mismatched)} scored pairs name different samples than the ground truth")
+    bad = {rel for _, _, rel in truth.values()} - {genuine, impostor}
+    if bad:
+        raise OutputError(f"{len(bad)} relation values are neither the genuine nor the impostor value")
+    accepted, n_failed = {}, 0
+    for p in truth:
+        raw = scores[p][2] if p in scores else ""
+        if raw == "":
+            if missing_score_policy != "count_as_rejected":
+                raise OutputError(f"a pair has no score (missing_score_policy: error)")
+            n_failed += 1
+            accepted[p] = False
+            continue
+        try:
+            s = float(raw)
+        except ValueError:
+            raise OutputError("a score is not a number") from None
+        if not math.isfinite(s):
+            raise OutputError("a score is not finite")
+        accepted[p] = s >= threshold if score_direction == "higher_is_match" else s <= threshold
+    want = impostor if metric == "fmr_at_threshold" else genuine
+    group = [p for p, (_, _, rel) in truth.items() if rel == want]
+    if not group:
+        raise OutputError(f"no {'impostor' if want == impostor else 'genuine'} pairs in the ground truth")
+    errors = sum(accepted[p] for p in group) if want == impostor else sum(not accepted[p] for p in group)
+    return {"value": errors / len(group), "n_scored": len(group), "n_failed_or_missing": n_failed}

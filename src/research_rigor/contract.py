@@ -20,7 +20,7 @@ EXPOSURE = {"yes", "no", "unknown"}
 SCOPES = {"full_procedure", "inference_only"}  # does argv re-fit the model, or only score?
 SPLITS = {"development", "final", "single_labeled_set"}
 CANDIDATE_POLICIES = {"full_declared_corpus", "sampled_candidates"}
-OUTPUT_FORMATS = {"ranking_csv", "predictions_csv", "json"}
+OUTPUT_FORMATS = {"ranking_csv", "predictions_csv", "pair_scores_csv", "json"}
 
 # Fields each supported metric needs before its value means anything.
 METRIC_REQUIREMENTS = {
@@ -32,12 +32,19 @@ METRIC_REQUIREMENTS = {
            "zero_division"] for m in ("precision", "recall", "f1")},
     "mae": ["split", "predictions_output", "target", "missing_prediction_policy"],
     "rmse": ["split", "predictions_output", "target", "missing_prediction_policy"],
+    **{m: ["split", "scores_output", "pairs", "score_direction", "threshold", "threshold_source",
+           "missing_score_policy"] for m in ("fmr_at_threshold", "fnmr_at_threshold")},
 }
 SUPPORTED_AGGREGATIONS = {"recall_at_k": {"macro_by_query", "micro"}, "ndcg_at_k": {"macro_by_query"}}
 GAINS = {"linear", "exponential"}
 EMPTY_POLICIES = {"exclude_and_count", "count_as_zero"}
 AVERAGES = {"binary", "macro", "micro"}
 MISSING_PREDICTION_POLICIES = {"error", "count_as_wrong"}
+SCORE_DIRECTIONS = {"higher_is_match", "lower_is_match"}
+# Where the operating threshold came from. "evaluation_data" means it was tuned on the outcomes it is
+# reported on: a valid description of those data, but not an independently calibrated operating point.
+THRESHOLD_SOURCES = {"fixed_in_advance", "development_data", "evaluation_data"}
+MISSING_SCORE_POLICIES = {"error", "count_as_rejected"}
 
 
 @dataclass
@@ -279,6 +286,28 @@ def validate(c: Contract) -> list[Problem]:
         if "recorded_decimals" in ro and not (isinstance(ro["recorded_decimals"], int)
                                               and 0 <= ro["recorded_decimals"] <= 12):
             out.append(Problem(f"{p}.recorded_decimals", "error", "recorded_decimals must be an integer 0-12"))
+        if "scores_output" in ro and (c.pipeline_output(ro["scores_output"]) or {}).get(
+                "format") != "pair_scores_csv":
+            out.append(Problem(f"{p}.scores_output", "error", "must name a declared pair_scores_csv output"))
+        if "pairs" in ro:
+            pr = ro["pairs"] if isinstance(ro["pairs"], dict) else {}
+            keys = ("pair_col", "sample_a_col", "sample_b_col", "relation_col")
+            if c.input(pr.get("input", "")) is None or not all(pr.get(k) for k in keys) \
+                    or "genuine" not in pr or "impostor" not in pr or str(pr["genuine"]) == str(pr["impostor"]):
+                out.append(Problem(f"{p}.pairs", "error", "pairs needs a declared input, pair_col, sample_a_col, "
+                                   "sample_b_col, relation_col, and distinct genuine and impostor values"))
+            elif any(f"{pr['input']}.{pr['relation_col']}" == r for r in pol.get("model_inputs") or []):
+                out.append(Problem(f"{p}.pairs", "error", "the genuine/impostor relation is listed as a model input"))
+        for field, allowed in (("score_direction", SCORE_DIRECTIONS), ("threshold_source", THRESHOLD_SOURCES),
+                               ("missing_score_policy", MISSING_SCORE_POLICIES)):
+            if field in ro and ro[field] not in allowed:
+                out.append(Problem(f"{p}.{field}", "error", f"must be one of {sorted(allowed)}"))
+        if "threshold" in ro and (isinstance(ro["threshold"], bool) or not isinstance(ro["threshold"], (int, float))):
+            out.append(Problem(f"{p}.threshold", "error", "threshold must be a number"))
+        if ro.get("threshold_source") == "evaluation_data" and d.get("analysis_intent") == "confirmatory":
+            out.append(Problem(f"{p}.threshold_source", "error", "a threshold chosen on the evaluation outcomes "
+                               "can't support a confirmatory claim about an operating point; tune it on development "
+                               "data, or label the analysis exploratory or descriptive"))
         if "zero_division" in ro and ro["zero_division"] not in (0, 1):
             out.append(Problem(f"{p}.zero_division", "error", "zero_division must be 0 or 1"))
 

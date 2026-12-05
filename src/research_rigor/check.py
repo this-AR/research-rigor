@@ -36,10 +36,10 @@ def model_outputs(contract: Contract) -> list[str]:
     """Outputs whose dependence matters: the rankings behind required metrics, else every
     ranking/prediction output. A probe of some other output (a diagnostic) covers nothing."""
     pipe_outs = {o.get("id"): o.get("format") for o in (contract.data.get("pipeline") or {}).get("outputs", [])}
-    used = [ro.get("ranking_output") or ro.get("predictions_output")
-            for ro in contract.data.get("required_outputs") or []
-            if ro.get("ranking_output") or ro.get("predictions_output")]
-    outs = used or [oid for oid, fmt in pipe_outs.items() if fmt in ("ranking_csv", "predictions_csv")]
+    keys = ("ranking_output", "predictions_output", "scores_output")
+    used = [ro[k] for ro in contract.data.get("required_outputs") or [] for k in keys if ro.get(k)]
+    outs = used or [oid for oid, fmt in pipe_outs.items()
+                    if fmt in ("ranking_csv", "predictions_csv", "pair_scores_csv")]
     return list(dict.fromkeys(outs))
 
 
@@ -53,9 +53,10 @@ def label_refs(contract: Contract, iid: str) -> list[str]:
         if rel.get("input") == iid:
             # grades are labels too: a ranker can read them without reading the item IDs
             refs += [f"{iid}.{rel[k]}" for k in ("item_col", "grade_col") if rel.get(k)]
-        tg = ro.get("target") if isinstance(ro.get("target"), dict) else {}
-        if tg.get("input") == iid and tg.get("target_col"):
-            refs.append(f"{iid}.{tg['target_col']}")
+        for src, col in (("target", "target_col"), ("pairs", "relation_col")):
+            tg = ro.get(src) if isinstance(ro.get(src), dict) else {}
+            if tg.get("input") == iid and tg.get(col):
+                refs.append(f"{iid}.{tg[col]}")
     return list(dict.fromkeys(refs))
 
 
@@ -146,7 +147,7 @@ def run_check(contract: Contract) -> dict[str, Any]:
     # a metric's relevance or target names its label file whether or not that list repeats it.
     eval_ids = list(pol.get("evaluation_inputs") or [])
     for ro in contract.data.get("required_outputs") or []:
-        for src in (ro.get("relevance"), ro.get("target")):
+        for src in (ro.get("relevance"), ro.get("target"), ro.get("pairs")):
             if isinstance(src, dict) and src.get("input"):
                 eval_ids.append(src["input"])
     for iid in dict.fromkeys(eval_ids):

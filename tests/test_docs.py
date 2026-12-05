@@ -13,7 +13,8 @@ def test_every_enum_value_is_documented():
     doc = (SKILL / "references" / "contract.md").read_text(encoding="utf-8")
     for vals in (C.TASKS, C.INTENTS, C.EXPOSURE, C.SCOPES, C.SPLITS, C.CANDIDATE_POLICIES,
                  C.EMPTY_POLICIES, C.OUTPUT_FORMATS, C.GAINS, C.METRIC_REQUIREMENTS,
-                 C.AVERAGES, C.MISSING_PREDICTION_POLICIES):
+                 C.AVERAGES, C.MISSING_PREDICTION_POLICIES,
+                 C.SCORE_DIRECTIONS, C.THRESHOLD_SOURCES, C.MISSING_SCORE_POLICIES):
         for v in vals:
             assert f"`{v}`" in doc, v
 

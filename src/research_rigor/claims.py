@@ -139,6 +139,29 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
                         "fix the metric code or the declared definition")
         return done("pass", f"{claim['value']} is {ro['metric']}@{ro['k']} of run {claim['run_id']}, "
                     "recomputed from its outputs")
+    if ro.get("metric") in O.VERIFICATION_METRICS:
+        try:
+            pr = ro["pairs"]
+            pr_rec = next(i for i in run["inputs"] if i["id"] == pr["input"])
+            res = O.verification_rate(
+                O.read_pair_scores(output_path(root, run, ro["scores_output"])),
+                O.read_pair_truth(root / pr_rec["path"], pr), metric=ro["metric"],
+                genuine=str(pr["genuine"]), impostor=str(pr["impostor"]), threshold=float(ro["threshold"]),
+                score_direction=ro["score_direction"], missing_score_policy=ro["missing_score_policy"])
+        except (KeyError, StopIteration, O.OutputError, TypeError, ValueError) as e:
+            return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
+                        "complete the output definition in the contract, or fix the outputs", None)
+        f["evidence"]["recomputed"] = res
+        tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
+        f["evidence"]["identity_tolerance"] = tol
+        how = (f"threshold {ro['threshold']}, {ro['score_direction']}, threshold from {ro['threshold_source']}, "
+               f"missing scores: {ro['missing_score_policy']}")
+        if abs(res["value"] - float(recorded)) > tol:
+            return done("finding", f"the run recorded {recorded}, but {ro['metric']} ({how}) recomputed from its "
+                        f"pair scores and the ground truth is {res['value']}: the reported number is not the "
+                        "declared metric", "fix the metric code or the declared definition")
+        return done("pass", f"{claim['value']} is {ro['metric']} ({how}) of run {claim['run_id']}, recomputed "
+                    "from its pair scores and the ground truth")
     if ro.get("metric") in O.CLASSIFICATION_METRICS | O.REGRESSION_METRICS:
         try:
             preds = O.read_predictions(output_path(root, run, ro["predictions_output"]))

@@ -64,12 +64,12 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `pipeline.code` | paths | Hashed, so a code change makes runs and claims stale. |
 | `pipeline.dependencies` | paths, optional | Files or folders the run reads but that aren't code: model checkpoints, embeddings, lexicons. Hashed into every run (a change makes it stale) but not copied; pass them with `{dep:PATH}` in `argv`, which becomes the absolute path. |
 | `pipeline.outputs[].path` | relative path | Must stay inside the run's `{out}` folder: absolute paths and `..` are rejected, so a run can't claim files that it didn't write. |
-| `pipeline.outputs[].format` | `ranking_csv` (query_id,item_id,rank), `predictions_csv` (id,prediction), `json` | Probes compare `ranking_csv` and `predictions_csv`; claims read `json`. |
+| `pipeline.outputs[].format` | `ranking_csv` (query_id,item_id,rank), `predictions_csv` (id,prediction), `pair_scores_csv` (pair_id,sample_a,sample_b,score), `json` | Probes compare `ranking_csv`, `predictions_csv` and `pair_scores_csv`; claims read `json`. |
 | `required_outputs[].split` | `development`, `final`, `single_labeled_set` | **Required.** Which data the number comes from. |
 | `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | A *declaration* of which items the ranker could choose from. `check` records it but doesn't verify it: no candidate inventory is checked. |
 | `…query_population` | `{"input": ID, "column": COL}`, optional | The exact query set the metric averages over, read from an input rather than inferred from the outputs. Without it, the population is every query in the label file (including judged queries with no relevant item) plus every ranked query. |
 | `information_policy.label_columns` | `input.column`, optional | Label columns of an evaluation input when no `relevance` definition names them (e.g. a `target` column). Label use is probed on these columns; if none are known, label use is reported as inconclusive. |
-| `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k`; `accuracy`, `precision`, `recall`, `f1`; `mae`, `rmse` | Metrics that `check` recomputes from the run's own outputs and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
+| `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k`; `accuracy`, `precision`, `recall`, `f1`; `mae`, `rmse`; `fmr_at_threshold`, `fnmr_at_threshold` | Metrics that `check` recomputes from the run's own outputs and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
 | `…predictions_output` (classification, regression) | a `predictions_csv` output id | The predictions the metric is computed from. Probes are checked against this output. |
 | `…target` | `{"input": ID, "id_col": COL, "target_col": COL}` | The true values. Predictions join to it by id, never by row position. Every id in it is in the evaluation population; a prediction id that isn't in it makes recomputation fail. `target_col` is a label column: probe it, and it can't be a model input. |
 | `…missing_prediction_policy` | `error`, `count_as_wrong` | What a target id with no prediction does. `mae` and `rmse` allow only `error`. A missing prediction matches no class. |
@@ -83,6 +83,31 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
 | `…empty_relevance_policy` | `exclude_and_count`, `count_as_zero` | How queries with no relevant items are handled. |
 | `unresolved` | list of strings | Open questions. Each one keeps the outcome at "insufficient evidence"; delete it once resolved. |
+
+## Biometric verification (`fmr_at_threshold`, `fnmr_at_threshold`)
+
+The pipeline writes a `pair_scores_csv` with one row per comparison: `pair_id,sample_a,sample_b,score`. An empty score means the comparison failed (for example, no template could be made). A ground-truth input lists every pair that should be compared, with its genuine/impostor relation; that file defines the population.
+
+With higher scores meaning a match and acceptance at score ≥ 0.65, genuine scores `[0.8, 0.6]` and impostor scores `[0.7, 0.2]` give FMR = FNMR = 0.5.
+
+```json
+{"id": "fmr_at_op", "metric": "fmr_at_threshold", "split": "final", "scores_output": "scores",
+ "pairs": {"input": "pairs", "pair_col": "pair_id", "sample_a_col": "a", "sample_b_col": "b",
+           "relation_col": "relation", "genuine": "genuine", "impostor": "impostor"},
+ "score_direction": "higher_is_match", "threshold": 0.65,
+ "threshold_source": "development_data", "missing_score_policy": "count_as_rejected"}
+```
+
+| Field | Values | Meaning |
+|---|---|---|
+| `scores_output` | a `pair_scores_csv` output id | The scores the rates are computed from. Probes are checked against this output. |
+| `pairs` | input, `pair_col`, `sample_a_col`, `sample_b_col`, `relation_col`, `genuine`, `impostor` | The ground truth. A scored pair that isn't in it, or that names different samples, makes recomputation fail. `relation_col` is a label column: probe it. |
+| `score_direction` | `higher_is_match`, `lower_is_match` | Similarity (accept score ≥ threshold) or distance (accept score ≤ threshold). |
+| `threshold` | number | The operating point. |
+| `threshold_source` | `fixed_in_advance`, `development_data`, `evaluation_data` | Where the threshold came from. `evaluation_data` (tuned on the outcomes being reported) is a valid description of those data but can't support a confirmatory claim, and the contract rejects that combination. |
+| `missing_score_policy` | `error`, `count_as_rejected` | What a failed or missing comparison does. A rejection can't be a false match, but it is a false non-match. |
+
+A self-comparison or the same two samples compared twice is an error. FMR = impostor pairs accepted / impostor pairs; FNMR = genuine pairs rejected / genuine pairs. EER, ROC curves and identification (closed- or open-set) are not built in.
 
 ## Sample manifests (`manifests`, optional)
 
