@@ -16,8 +16,8 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.6.0a1).**
-> - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), MAE and RMSE (regression), and FMR and FNMR at a threshold (biometric verification).
+> **Status: alpha (0.6.1a1).**
+> - **CLI support:** CSV inputs and sample manifests; ranking, prediction and pair-score outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), MAE and RMSE (regression), and FMR and FNMR at a threshold (biometric verification).
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
 
@@ -45,11 +45,11 @@ Not a fit: theoretical work, literature reviews, or general debugging. Planned d
 ## Quick start
 
 ```bash
-git clone https://github.com/this-AR/research-rigor
-cd research-rigor
-pip install .
+pip install git+https://github.com/this-AR/research-rigor
 rigor demo title-only --out demo     # runs two small pipelines and checks them
 ```
+
+Or clone the repository and run `pip install .` (needed anyway to copy the skill folder, below). Python 3.10+, no other dependencies.
 
 The demo is a **synthetic reconstruction inspired by a real error**: a paper recommender described as title-only whose code also read abstracts.
 
@@ -104,6 +104,21 @@ A probe returns one of three results:
 
 Every report lists its limits. Details are in [`references/checks.md`](skills/research-rigor/references/checks.md).
 
+## How it has been checked
+
+Every check is tested against pipelines whose true behaviour is known by construction, with expected metric values worked out by hand. Beyond that, the code has been through four independent adversarial reviews. Each one tried to make `rigor check` pass when it shouldn't (deleted evidence, probes of the wrong output, label columns left out of the contract, colliding ids, rounding tricks, NaN thresholds, malformed CSV files) and found real false passes. Every reproduced case was fixed and is now part of the test suite (37 cases). The fixes in 0.6.1a1 have not been re-reviewed yet.
+
+What has **not** been done yet: a real-project pilot in any domain, a measured comparison of agents with and without the skill, and tests on agent hosts other than Claude Code.
+
+## Try it and give feedback
+
+This is an alpha, and feedback from real research is what it needs most. If you try it:
+
+1. Run the demo, then point it at one of your own pipelines (`rigor init` writes a draft contract; `references/contract.md` explains every field).
+2. [Open an issue](https://github.com/this-AR/research-rigor/issues) with what broke, what confused you, a false alarm, or a leak it missed. A small reproducible example is ideal.
+
+Especially wanted: results on Codex, Cursor and other Agent Skills hosts, and researchers in biometrics, NLP, vision or forecasting willing to run a small pilot.
+
 ## Repository layout
 
 ```text
@@ -112,8 +127,10 @@ skills/research-rigor/        the agent skill (copy this folder)
   references/                 contract fields, check limits, domain rules, failure-mode catalog
   assets/                     researcher-subagent prompt, independent-review prompt, AGENTS.md snippet
 src/research_rigor/           the `rigor` CLI (standard library only)
-tests/                        behaviour tests with hand-built oracles: leaky, clean, cached, hard-coded,
-                              nondeterministic and label-peeking pipelines
+tests/                        behaviour tests with hand-built oracles (leaky, clean, cached, hard-coded,
+                              nondeterministic and label-peeking pipelines), plus every case from the
+                              independent reviews
+ROADMAP.md                    planned domain support and what it takes to claim it
 ```
 
 ## Development

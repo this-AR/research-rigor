@@ -40,7 +40,7 @@ Read this before interpreting a surprising result. Each entry says what the chec
 
 ## probe (`rigor probe`)
 - **Tests:** whether the compared output (a ranking or predictions) changes when only the probed column changes.
-- **Label obligations:** every label column named anywhere in the contract (a metric's `relevance`, `target` or `pairs`, `evaluation_inputs`, `label_columns`) must be probed, even if its input isn't listed in `evaluation_inputs`.
+- **Label obligations:** every label column named anywhere in the contract (a metric's `relevance`, `target` or `pairs`, or `label_columns`) must be probed, even if its input isn't listed in `evaluation_inputs`.
 - **Interventions:**
   - `permute`: each row receives another row's value, so the schema and distribution are preserved;
   - `constant`: one neutral value for every row.
@@ -63,7 +63,7 @@ Read this before interpreting a surprising result. Each entry says what the chec
 ## CLAIM-BINDING (`rigor claim` + `rigor check`)
 - **Tests:** a reported value is the number recorded under a named key by a complete, unmodified, current run. For `recall_at_k` and `ndcg_at_k`, the value is recomputed from that run's ranking and label files under the declared k, aggregation and empty-relevance policy. For `accuracy`, `precision`, `recall`, `f1`, `mae` and `rmse`, it is recomputed from the run's predictions joined by id to the target file, under the declared averaging, classes, positive class, zero-division value and missing-prediction policy. Prediction ids outside the target file, or values outside the declared classes, make the claim inconclusive. For `fmr_at_threshold` and `fnmr_at_threshold`, it is recomputed from the run's pair scores and the ground-truth pairs under the declared threshold, score direction and missing-score policy. The declared `threshold_source` is recorded, not verified.
 - **Stale when:** the contract, an input, the code, a dependency (e.g. a checkpoint), a manifest-listed file or the output file changed after the run.
-- **Two separate comparisons:** the claim's `decimals` affect only *reported vs. recorded*. Metric identity (*recorded vs. recomputed*) uses the raw recorded value and is strict (floating-point noise only), unless the required output declares `recorded_decimals` because the pipeline rounds the metric it writes. Neither the display precision nor how the artifact spells the number (`1.0000` is read as `1.0`) can make a wrong metric pass.
+- **Two separate comparisons:** the claim's `decimals` affect only *reported vs. recorded*. A recorded or reported NaN or infinity is a finding. Metric identity (*recorded vs. recomputed*) uses the raw recorded value and is strict (floating-point noise only), unless the required output declares `recorded_decimals` because the pipeline rounds the metric it writes. Neither the display precision nor how the artifact spells the number (`1.0000` is read as `1.0`) can make a wrong metric pass.
 - **Cannot establish:** that the declared candidate policy was the one used, or that the logs weren't edited by their author. That needs independent or protected evaluation. Metrics without a built-in recomputation come out `inconclusive`: the binding is checked, the definition is not.
 
 ## Outcome

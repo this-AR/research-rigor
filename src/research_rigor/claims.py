@@ -6,6 +6,7 @@ and for supported metrics the value is recomputed from the run's own outputs.
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +93,11 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
         return done("finding", f"{claim['artifact']} is not valid JSON")
     if not isinstance(recorded, (int, float)) or isinstance(recorded, bool):
         return done("finding", f"{claim['key']} is not a number")
+    try:
+        reported_ok = math.isfinite(float(claim["value"]))
+    except (TypeError, ValueError):
+        reported_ok = False
+    nonfinite = not (math.isfinite(recorded) and reported_ok)  # rejected below, after recomputation is recorded
     decimals = int(claim.get("decimals", 4))
     if not 0 <= decimals <= 12:
         return done("finding", f"decimals must be between 0 and 12, got {decimals}")
@@ -129,6 +135,12 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract", None)
         f["evidence"]["recomputed"] = res
+        if nonfinite:
+            return done("finding", f"{claim['key']} or the reported value is not a finite number (NaN or infinity); "
+                        f"recomputed from the outputs it is {res['value']}", "find why the metric computation failed")
+        if res["value"] is None or not math.isfinite(res["value"]):
+            return done("inconclusive", f"recomputed {ro['metric']} is undefined for these outputs",
+                        "check the population and the outputs", None)
         tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
         f["evidence"]["identity_tolerance"] = tol
         if res["value"] is None or abs(res["value"] - float(recorded)) > tol:
@@ -152,6 +164,12 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract, or fix the outputs", None)
         f["evidence"]["recomputed"] = res
+        if nonfinite:
+            return done("finding", f"{claim['key']} or the reported value is not a finite number (NaN or infinity); "
+                        f"recomputed from the outputs it is {res['value']}", "find why the metric computation failed")
+        if res["value"] is None or not math.isfinite(res["value"]):
+            return done("inconclusive", f"recomputed {ro['metric']} is undefined for these outputs",
+                        "check the population and the outputs", None)
         tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
         f["evidence"]["identity_tolerance"] = tol
         how = (f"threshold {ro['threshold']}, {ro['score_direction']}, threshold from {ro['threshold_source']}, "
@@ -179,6 +197,12 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract, or fix the outputs", None)
         f["evidence"]["recomputed"] = res
+        if nonfinite:
+            return done("finding", f"{claim['key']} or the reported value is not a finite number (NaN or infinity); "
+                        f"recomputed from the outputs it is {res['value']}", "find why the metric computation failed")
+        if res["value"] is None or not math.isfinite(res["value"]):
+            return done("inconclusive", f"recomputed {ro['metric']} is undefined for these outputs",
+                        "check the population and the outputs", None)
         tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
         f["evidence"]["identity_tolerance"] = tol
         how = ", ".join(f"{k}={ro[k]}" for k in ("average", "positive_class", "missing_prediction_policy") if k in ro)
@@ -189,6 +213,9 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
                         "fix the metric code or the declared definition")
         return done("pass", f"{claim['value']} is {ro['metric']} ({how}) of run {claim['run_id']}, "
                     "recomputed from its predictions and the target file")
+    if nonfinite:
+        return done("finding", f"{claim['key']} or the reported value is not a finite number (NaN or infinity)",
+                    "find why the metric computation failed")
     return done("inconclusive", f"value is bound to run {claim['run_id']}, but metric {ro.get('metric')!r} "
                 "has no built-in recomputation, so its definition is unchecked",
                 "check the metric definition by hand on a small example", None)

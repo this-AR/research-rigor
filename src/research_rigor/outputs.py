@@ -15,6 +15,9 @@ class OutputError(Exception):
     pass
 
 
+PAIR_COMPARISON_VERSION = 1  # Includes unordered sample identities as well as the score.
+
+
 def read_ranking(path: Path) -> dict[str, list[str]]:
     """ranking_csv: columns query_id, item_id, rank. Per query, ranks must be exactly 1..n
     (no gaps, ties, zeros or negatives) and no item may repeat.
@@ -59,7 +62,12 @@ def csv_rows(path: Path, required: set[str]):
     the header is an error with its line number, never a crash or a silently shortened row."""
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        missing = set(required) - set(reader.fieldnames or [])
+        header = [h.strip() for h in reader.fieldnames or []]
+        if "" in header or len(set(header)) != len(header):
+            raise OutputError(f"{path.name}:1: the header has an empty or repeated column name, so a column "
+                              "reference would be ambiguous")
+        reader.fieldnames = header
+        missing = set(required) - set(header)
         if missing:
             raise OutputError(f"{path.name}: needs columns {sorted(required)}; missing {sorted(missing)}")
         for r in reader:
@@ -221,8 +229,9 @@ def read_output(path: Path, fmt: str):
         return read_ranking(path)
     if fmt == "predictions_csv":
         return read_predictions(path)
-    if fmt == "pair_scores_csv":  # compared like predictions: pair_id -> score
-        return {p: s for p, (_, _, s) in read_pair_scores(path).items()}
+    if fmt == "pair_scores_csv":
+        # Orientation does not matter, but attaching a score to different samples does.
+        return {p: (tuple(sorted((a, b))), s) for p, (a, b, s) in read_pair_scores(path).items()}
     raise OutputError(f"cannot compare outputs of format {fmt!r}")
 
 
@@ -325,28 +334,34 @@ VERIFICATION_METRICS = {"fmr_at_threshold", "fnmr_at_threshold"}
 def read_pair_scores(path: Path) -> dict[str, tuple[str, str, str]]:
     """pair_scores_csv: columns pair_id, sample_a, sample_b, score. pair_id -> (a, b, score). An empty score
     means the comparison failed (e.g. no template). Self-comparisons and a repeated pair of samples are errors."""
-    seen_pairs: dict[frozenset, int] = {}
+    return _pairs(path, ((ln, r["pair_id"], r["sample_a"], r["sample_b"], r["score"])
+                         for ln, r in csv_rows(path, {"pair_id", "sample_a", "sample_b", "score"})))
+
+
+def _pairs(path: Path, rows) -> dict[str, tuple[str, str, str]]:
+    """Rules shared by score files and ground truth: unique non-empty pair ids, two non-empty samples,
+    no self-comparison, and no two rows comparing the same two samples (in either order)."""
+    seen: dict[frozenset, int] = {}
     out: dict[str, tuple[str, str, str]] = {}
-    for ln, r in csv_rows(path, {"pair_id", "sample_a", "sample_b", "score"}):
-        if not r["pair_id"] or r["pair_id"] in out:
-            raise OutputError(f"{path.name}:{ln}: empty or repeated pair_id")
-        if r["sample_a"] == r["sample_b"]:
+    for ln, pid, a, b, value in rows:
+        if not pid or pid in out:
+            raise OutputError(f"{path.name}:{ln}: empty or repeated pair id")
+        if not a or not b:
+            raise OutputError(f"{path.name}:{ln}: a pair has an empty sample id")
+        if a == b:
             raise OutputError(f"{path.name}:{ln}: a sample is compared with itself")
-        key = frozenset((r["sample_a"], r["sample_b"]))
-        if key in seen_pairs:
-            raise OutputError(f"{path.name}:{ln}: the same two samples are compared again (first on line "
-                              f"{seen_pairs[key]})")
-        seen_pairs[key] = ln
-        out[r["pair_id"]] = (r["sample_a"], r["sample_b"], r["score"])
+        key = frozenset((a, b))
+        if key in seen:
+            raise OutputError(f"{path.name}:{ln}: the same two samples are compared again (first on line {seen[key]})")
+        seen[key] = ln
+        out[pid] = (a, b, value)
     return out
 
 
 def read_pair_truth(path: Path, pairs: dict) -> dict[str, tuple[str, str, str]]:
     """pair_id -> (sample_a, sample_b, relation) from the ground-truth file. It defines the pair population."""
-    cols = {pairs["pair_col"], pairs["sample_a_col"], pairs["sample_b_col"], pairs["relation_col"]}
-    return _unique(path, ((ln, r[pairs["pair_col"]], (r[pairs["sample_a_col"]], r[pairs["sample_b_col"]],
-                                                       r[pairs["relation_col"]]))
-                          for ln, r in csv_rows(path, cols)), "pair")
+    pc, ac, bc, rc = pairs["pair_col"], pairs["sample_a_col"], pairs["sample_b_col"], pairs["relation_col"]
+    return _pairs(path, ((ln, r[pc], r[ac], r[bc], r[rc]) for ln, r in csv_rows(path, {pc, ac, bc, rc})))
 
 
 def verification_rate(scores: dict[str, tuple[str, str, str]], truth: dict[str, tuple[str, str, str]], *,
@@ -356,6 +371,8 @@ def verification_rate(scores: dict[str, tuple[str, str, str]], truth: dict[str, 
     Accepted: score >= threshold (higher_is_match) or score <= threshold (lower_is_match).
     A missing or failed score is a rejection under 'count_as_rejected' (it can't produce a false match,
     but it is a false non-match), and an error under 'error'. Every truth pair is in the population."""
+    if not math.isfinite(threshold):
+        raise OutputError("the threshold is not a finite number")
     extra = set(scores) - set(truth)
     if extra:
         raise OutputError(f"{len(extra)} scored pair ids are not in the ground-truth pairs")

@@ -7,6 +7,7 @@ never fills in convenient defaults: anything missing is reported so that
 from __future__ import annotations
 
 import csv
+import math
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -302,8 +303,9 @@ def validate(c: Contract) -> list[Problem]:
                                ("missing_score_policy", MISSING_SCORE_POLICIES)):
             if field in ro and ro[field] not in allowed:
                 out.append(Problem(f"{p}.{field}", "error", f"must be one of {sorted(allowed)}"))
-        if "threshold" in ro and (isinstance(ro["threshold"], bool) or not isinstance(ro["threshold"], (int, float))):
-            out.append(Problem(f"{p}.threshold", "error", "threshold must be a number"))
+        if "threshold" in ro and (isinstance(ro["threshold"], bool) or not isinstance(ro["threshold"], (int, float))
+                                  or not math.isfinite(ro["threshold"])):
+            out.append(Problem(f"{p}.threshold", "error", "threshold must be a finite number"))
         if ro.get("threshold_source") == "evaluation_data" and d.get("analysis_intent") == "confirmatory":
             out.append(Problem(f"{p}.threshold_source", "error", "a threshold chosen on the evaluation outcomes "
                                "can't support a confirmatory claim about an operating point; tune it on development "

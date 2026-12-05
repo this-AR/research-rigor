@@ -4,6 +4,8 @@
 **Implementation inspected:** `research-rigor`, commit `612719a`, version `0.3.0a1`  
 **Status:** design proposal; the new schemas, metrics, adapters, and checks below are not implemented by this document.
 
+> **Progress (0.6.1a1):** built and tested on constructed pipelines: classification/regression metrics with id alignment (§2.3), role-aware sample manifests with lineage and asset/checkpoint hashing (§2.2), fixed-threshold biometric verification (FMR/FNMR, §3), and the image-classification path (§6). Not yet built: fit-boundary records (§2.4), EER/ROC/identification, NLP near-duplicates (§4), forecasting availability (§5), stochastic probes (§7). No real-project pilot has been run for any domain (§8).
+
 ## Recommendation
 
 Yes, expand into biometrics, NLP, forecasting, and vision. Do it through a few concrete experimental tasks and shared verification capabilities. Keep the central question: **did this experiment respect its declared information boundaries, and does this number correspond to the recorded run and metric definition?**

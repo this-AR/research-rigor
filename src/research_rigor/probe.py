@@ -164,6 +164,8 @@ def run_probe(contract: Contract, refs: list[str], output_id: str, *, repeats: i
         "limits": LIMITS + ([] if (contract.data.get("pipeline") or {}).get("workdir") == "isolated"
                             else [PROJECT_WORKDIR_LIMIT]),
     }
+    if fmt == "pair_scores_csv":
+        record["pair_comparison_version"] = O.PAIR_COMPARISON_VERSION
 
     # 1. Unmodified baselines: they must complete and agree with each other.
     baselines = [execute(contract, label="base") for _ in range(max(1, repeats))]

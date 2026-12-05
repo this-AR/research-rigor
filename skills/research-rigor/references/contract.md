@@ -68,7 +68,7 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `required_outputs[].split` | `development`, `final`, `single_labeled_set` | **Required.** Which data the number comes from. |
 | `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | A *declaration* of which items the ranker could choose from. `check` records it but doesn't verify it: no candidate inventory is checked. |
 | `…query_population` | `{"input": ID, "column": COL}`, optional | The exact query set the metric averages over, read from an input rather than inferred from the outputs. Without it, the population is every query in the label file (including judged queries with no relevant item) plus every ranked query. |
-| `information_policy.label_columns` | `input.column`, optional | Label columns of an evaluation input when no `relevance` definition names them (e.g. a `target` column). Label use is probed on these columns; if none are known, label use is reported as inconclusive. |
+| `information_policy.label_columns` | `input.column`, optional | Extra label columns, in any input (e.g. a second copy of the labels). Each one must be probed, whether or not its input is listed in `evaluation_inputs`. If no label column of an evaluation input is known, label use is reported as inconclusive. |
 | `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k`; `accuracy`, `precision`, `recall`, `f1`; `mae`, `rmse`; `fmr_at_threshold`, `fnmr_at_threshold` | Metrics that `check` recomputes from the run's own outputs and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
 | `…predictions_output` (classification, regression) | a `predictions_csv` output id | The predictions the metric is computed from. Probes are checked against this output. |
 | `…target` | `{"input": ID, "id_col": COL, "target_col": COL}` | The true values. Predictions join to it by id, never by row position. Every id in it is in the evaluation population; a prediction id that isn't in it makes recomputation fail. `target_col` is a label column: probe it, and it can't be a model input. |
@@ -107,7 +107,7 @@ With higher scores meaning a match and acceptance at score ≥ 0.65, genuine sco
 | `threshold_source` | `fixed_in_advance`, `development_data`, `evaluation_data` | Where the threshold came from. `evaluation_data` (tuned on the outcomes being reported) is a valid description of those data but can't support a confirmatory claim, and the contract rejects that combination. |
 | `missing_score_policy` | `error`, `count_as_rejected` | What a failed or missing comparison does. A rejection can't be a false match, but it is a false non-match. |
 
-A self-comparison or the same two samples compared twice is an error. FMR = impostor pairs accepted / impostor pairs; FNMR = genuine pairs rejected / genuine pairs. EER, ROC curves and identification (closed- or open-set) are not built in.
+In both the score file and the ground truth, an empty sample id, a self-comparison, or the same two samples compared twice (in either order) is an error, so malformed truth rows can't enter the denominator as failed comparisons. The threshold must be a finite number. Probes compare each pair's two samples as well as its score, so a score moved to a different comparison counts as a change. FMR = impostor pairs accepted / impostor pairs; FNMR = genuine pairs rejected / genuine pairs. EER, ROC curves and identification (closed- or open-set) are not built in.
 
 ## Sample manifests (`manifests`, optional)
 
@@ -153,6 +153,9 @@ Labels `[1, 0, 0, 0]` and predictions `[1, 1, 0, 0]` give accuracy 0.75, binary 
 `predictions_csv` has columns `id,prediction`. Ids and values are trimmed: ` b` and `b` are the same id, so both in one file is an error, as is an empty id or a row with more or fewer fields than the header. Values are compared as strings, so `1` and `1.0` are different classes.
 
 ## Rules that trip people up
+
+- **CSV headers** must have unique, non-empty column names. A repeated name (e.g. two `prediction` columns) is an error, not a silent choice of one.
+- **Metric values** must be finite. A recorded or reported NaN or infinity is a finding, never a pass.
 
 - **Classify every column** of an input the model reads: allowed, forbidden, join key, or that input's `row_id`. An unclassified column is reported, because it could be a copy of a forbidden one.
 - **Pipelines must read inputs from the paths in `argv`.** If the code opens `data/papers.csv` directly, the probe's modified copies never reach it, and the probe comes out inconclusive.

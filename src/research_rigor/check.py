@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import outputs as O
 from .claims import check_claim, load_claims
 from .contract import Contract, validate
 from .manifest import check_manifests
@@ -89,6 +90,11 @@ def _probe_status(contract: Contract, ref: str, relevant: list, hint: str, outpu
     if p.get("contract_digest") != contract.digest:
         return _finding("INPUT-USE", ref, "stale", "the contract changed after the latest probe",
                         action="re-run the probe", evidence=ev)
+    if ((contract.pipeline_output(output_id) or {}).get("format") == "pair_scores_csv"
+            and p.get("pair_comparison_version") != O.PAIR_COMPARISON_VERSION):
+        return _finding("INPUT-USE", ref, "stale",
+                        "the recorded pair-score probe did not use the current sample-identity comparison",
+                        action="re-run the pair-score probe to compare sample identities and scores", evidence=ev)
     # Every run the conclusion rests on must still exist and match its record:
     # baselines, interventions and the positive control alike.
     run_ids = list(p.get("baseline_runs", []))
@@ -146,6 +152,7 @@ def run_check(contract: Contract) -> dict[str, Any]:
     # Label obligations come from every place labels are declared, not only evaluation_inputs:
     # a metric's relevance or target names its label file whether or not that list repeats it.
     eval_ids = list(pol.get("evaluation_inputs") or [])
+    eval_ids += [r.split(".", 1)[0] for r in pol.get("label_columns") or [] if isinstance(r, str) and "." in r]
     for ro in contract.data.get("required_outputs") or []:
         for src in (ro.get("relevance"), ro.get("target"), ro.get("pairs")):
             if isinstance(src, dict) and src.get("input"):
