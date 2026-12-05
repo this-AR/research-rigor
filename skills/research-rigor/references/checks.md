@@ -1,0 +1,56 @@
+# What each check establishes and what it cannot
+
+Read this before interpreting a surprising result. Each entry says what the check tests, whether it touches outcomes, its coverage, and its limits.
+
+## CONTRACT (`rigor check`)
+- **Tests:** the contract is complete and consistent:
+  - referenced inputs and columns exist;
+  - no column is both allowed and forbidden;
+  - every column of a model-facing input is classified;
+  - label inputs aren't also model inputs;
+  - metric definitions are complete;
+  - a confirmatory intent isn't paired with prior exposure to final outcomes.
+- **Outcomes:** never read.
+- **Cannot establish:** that the declared meanings are true. A column labeled `title` is trusted to be the title.
+
+## scan (`rigor scan`)
+- **Tests:** exact overlap between two CSV files: IDs, whole rows (minus the id and any `--exclude` columns), and declared groups. Also duplicates inside the first file.
+- **Coverage:** every row, no sampling; values are whitespace-trimmed. Memory grows with the first file's size.
+- **Outcomes:** never modeled. A label column only takes part in row comparison if you don't exclude it.
+- **Cannot establish:** whether an overlap is wrong. That depends on the task: an unseen-subject claim forbids subject overlap, while a biometric gallery/probe design needs it. It also doesn't find near-duplicates.
+
+## run (`rigor run`)
+- **Records:** the command (an argument list, no shell), the input and code SHA-256 hashes, the exit code, the outputs in a fresh folder, and files written outside that folder.
+- **Complete only if:** the exit code is 0 and every declared output exists.
+- **Cannot establish:** which files the program actually opened. It runs with your privileges and is not a sandbox.
+
+## probe (`rigor probe`)
+- **Tests:** whether the compared output (a ranking or predictions) changes when only the probed column changes.
+- **Interventions:**
+  - `permute`: each row receives another row's value, so the schema and distribution are preserved;
+  - `constant`: one neutral value for every row.
+
+  Row order, IDs and other columns are untouched. An intervention that changes no rows is marked ineffective.
+- **Controls:**
+  - two unmodified baseline runs must agree;
+  - JSON values that already differ between baselines (timings) are treated as noise;
+  - a positive control must show that interventions reach the program: either perturbing an allowed column in the same file changes the output, or another declared output changes (e.g. the metrics move when labels are perturbed).
+- **Results:** `dependence_detected` / `no_dependence_observed` / `inconclusive`.
+- **Cannot establish:**
+  - non-use: a column may matter only for rows or code paths these data don't exercise;
+  - effects through caches built before the probe, when `workdir` is `project` (use `isolated`);
+  - effects through copies of the information in unprobed files;
+  - which of several jointly probed columns caused a change.
+- **Not supported yet:** nondeterministic pipelines (they come out inconclusive; paired seeds aren't supported).
+
+## CLAIM-BINDING (`rigor claim` + `rigor check`)
+- **Tests:** a reported value is the number recorded under a named key by a complete, unmodified, current run. For `recall_at_k` and `ndcg_at_k`, the value is recomputed from that run's ranking and label files under the declared k, aggregation and empty-relevance policy.
+- **Stale when:** the contract, an input, the code or the output file changed after the run.
+- **Cannot establish:** that the logs weren't edited by their author. That needs independent or protected evaluation. Metrics without a built-in recomputation come out `inconclusive`: the binding is checked, the definition is not.
+
+## Outcome
+- `requirements satisfied within declared scope`: every required check has evidence and passes.
+- `requirements not satisfied`: at least one violation.
+- `insufficient evidence to determine`: something required is missing, stale or inconclusive.
+
+None of these says the research is correct; they cover only the declared scope.

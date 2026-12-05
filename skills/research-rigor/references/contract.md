@@ -1,0 +1,79 @@
+# `rigor/contract.json` reference (schema 0.1)
+
+The contract says what the experiment is **allowed** to do. `rigor check` reports a missing field as "insufficient evidence" and an inconsistent field as a violation. It never fills a gap with a guess.
+
+## Complete example (title-only paper ranking)
+
+```json
+{
+  "schema_version": "0.1",
+  "experiment_id": "title-only-ranker",
+  "question": "How well can paper titles alone rank the relevant papers for a query?",
+  "task": "ranking",
+  "analysis_intent": "exploratory",
+  "prior_exposure": {"final_outcomes_seen": "no"},
+  "inputs": [
+    {"id": "papers",  "path": "data/papers.csv",  "format": "csv", "row_id": "paper_id"},
+    {"id": "queries", "path": "data/queries.csv", "format": "csv", "row_id": "query_id"},
+    {"id": "qrels",   "path": "data/qrels.csv",   "format": "csv"}
+  ],
+  "information_policy": {
+    "model_inputs": ["papers.title", "queries.text"],
+    "forbidden_model_inputs": ["papers.abstract"],
+    "join_keys": ["papers.paper_id", "queries.query_id"],
+    "evaluation_inputs": ["qrels"]
+  },
+  "pipeline": {
+    "scope": "full_procedure",
+    "workdir": "isolated",
+    "argv": ["{python}", "pipeline.py", "--papers", "{input:papers}", "--queries", "{input:queries}",
+             "--qrels", "{input:qrels}", "--out", "{out}"],
+    "code": ["pipeline.py"],
+    "env": {"PYTHONHASHSEED": "0"},
+    "timeout_s": 300,
+    "outputs": [
+      {"id": "ranking", "path": "ranking.csv",  "format": "ranking_csv"},
+      {"id": "metrics", "path": "metrics.json", "format": "json"}
+    ]
+  },
+  "required_outputs": [
+    {"id": "primary_recall", "metric": "recall_at_k", "k": 10,
+     "aggregation": "macro_by_query", "empty_relevance_policy": "exclude_and_count",
+     "candidate_policy": "full_declared_corpus", "split": "final",
+     "ranking_output": "ranking",
+     "relevance": {"input": "qrels", "query_col": "query_id", "item_col": "paper_id"}}
+  ]
+}
+```
+
+## Fields
+
+| Field | Values | Meaning |
+|---|---|---|
+| `task` | `ranking`, `classification`, `regression`, `other` | The kind of output. |
+| `analysis_intent` | `descriptive`, `exploratory`, `confirmatory` | Confirmatory is only allowed when `final_outcomes_seen` is `no`. |
+| `prior_exposure.final_outcomes_seen` | `no`, `yes`, `unknown` | Had anyone seen results on the final evaluation data before this contract was written? When auditing finished work, that is usually `yes`. |
+| `inputs[].row_id` | column name | Needed for any input the model reads; optional for label files. |
+| `information_policy.model_inputs` | `input.column` | Columns the method says it uses. |
+| `…forbidden_model_inputs` | `input.column` | Columns that must not influence outputs. Probe each one. |
+| `…join_keys` | `input.column` | IDs used only for joining. |
+| `…evaluation_inputs` | input ids | Label files (qrels, targets). They can't also be model inputs. Probe one of their columns. |
+| `pipeline.scope` | `full_procedure`, `inference_only` | Whether `argv` re-fits the model (so a probe covers training), or only scores with an existing model (so training-time use is not covered). |
+| `pipeline.workdir` | `isolated`, `project` | `isolated` (recommended) runs each execution in a fresh folder that holds only the files in `pipeline.code`, so caches and stale files in the project can't influence probes. List every file or folder the program imports in `code`. `project` runs in the project folder. |
+| `pipeline.argv` | list of strings | Run without a shell. Placeholders: `{input:ID}` (the probe swaps in modified copies), `{out}` (a fresh folder per run; write every output and cache there), `{python}` (the interpreter rigor runs under). |
+| `pipeline.code` | paths | Hashed, so a code change makes runs and claims stale. |
+| `pipeline.outputs[].format` | `ranking_csv` (query_id,item_id,rank), `predictions_csv` (id,prediction), `json` | Probes compare `ranking_csv` and `predictions_csv`; claims read `json`. |
+| `required_outputs[].split` | `development`, `final`, `single_labeled_set` | Which data the number comes from. |
+| `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | Whether every corpus item is ranked, or only a sample of candidates. |
+| `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k` | Metrics that `check` recomputes from the run's ranking and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
+| `…gain` (nDCG only) | `linear`, `exponential` | gain = g, or 2^g − 1. The two differ whenever grades go above 1. The ideal DCG uses every judged relevant item of the query, cut at k. |
+| `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. |
+| `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
+| `…empty_relevance_policy` | `exclude_and_count`, `count_as_zero` | How queries with no relevant items are handled. |
+| `unresolved` | list of strings | Open questions. Each one keeps the outcome at "insufficient evidence"; delete it once resolved. |
+
+## Rules that trip people up
+
+- **Classify every column** of an input the model reads: allowed, forbidden, join key, or that input's `row_id`. An unclassified column is reported, because it could be a copy of a forbidden one.
+- **Pipelines must read inputs from the paths in `argv`.** If the code opens `data/papers.csv` directly, the probe's modified copies never reach it, and the probe comes out inconclusive.
+- **Determinism:** two unmodified runs must produce identical rankings or predictions. Set seeds, and `PYTHONHASHSEED` if you iterate over sets.

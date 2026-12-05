@@ -1,0 +1,37 @@
+name: tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read            # no publishing credentials in this workflow
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.10", "3.13"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit and behaviour tests
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+        env:
+          RIGOR_ECHO: "0"
+      - name: Built wheel runs the demo in a clean environment
+        shell: bash
+        run: |
+          python -m pip install build
+          python -m build --wheel --outdir dist
+          python -m venv /tmp/clean
+          if [ -f /tmp/clean/Scripts/python.exe ]; then PY=/tmp/clean/Scripts/python.exe; else PY=/tmp/clean/bin/python; fi
+          $PY -m pip install dist/*.whl
+          cd /tmp && $PY -m research_rigor.cli demo title-only --out /tmp/demo
+          $PY -m research_rigor.cli check --contract /tmp/demo/fixed/rigor/contract.json
+          set +e; $PY -m research_rigor.cli check --contract /tmp/demo/buggy/rigor/contract.json; code=$?; set -e
+          test "$code" = "1"

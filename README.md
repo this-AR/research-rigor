@@ -1,0 +1,114 @@
+# Research Rigor
+
+**An agent skill and CLI that check whether a research result matches the task, the data and the run.**
+
+AI coding agents are fast at building experiments, and just as fast at hiding problems in them:
+- a "title-only" model that also reads abstracts;
+- a scaler fit before the split;
+- a test set used for tuning;
+- a Recall@100 number reported as Recall@10.
+
+Research Rigor makes the agent:
+
+1. **Understand** the pipeline: it writes down the task, the data, the unit of independence, each stage, and every claimed number.
+2. **Check the data first**: duplicates, missing values, ID-like and constant columns, proxy-leak candidates, and exact split overlap.
+3. **Research known failures**: how pipelines like yours have failed, from a seed catalog and from online sources, using parallel research subagents when the host supports them.
+4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
+5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
+
+> **Status: alpha (0.2.0a1).**
+> - **CLI support:** CSV inputs; ranking and prediction outputs; Recall@k and nDCG@k recomputation.
+> - **Agent hosts:** the skill uses the open Agent Skills format. Tested with Claude Code; other hosts are not yet tested.
+> - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
+
+## Quick start
+
+```bash
+git clone https://github.com/this-AR/research-rigor
+cd research-rigor
+pip install .
+rigor demo title-only --out demo     # runs two small pipelines and checks them
+```
+
+The demo is a **synthetic reconstruction inspired by a real error**: a paper recommender described as title-only whose code also read abstracts.
+
+| Variant | Reported Recall@10 | Abstract probe | Outcome |
+|---|---|---|---|
+| fixed | 0.373 | no dependence observed | requirements satisfied within declared scope |
+| buggy | 0.71 | dependence detected (83 of 83 queries changed) | requirements not satisfied |
+
+The buggy pipeline scores higher *because* it reads the abstract, which its method says it doesn't use.
+
+## Install the skill
+
+Copy `skills/research-rigor/` into your agent's skills folder:
+
+| Agent | Location |
+|---|---|
+| Claude Code | `~/.claude/skills/research-rigor/` (or `.claude/skills/` in a project) |
+| Codex | `~/.agents/skills/research-rigor/` (or `.agents/skills/` in a repo) |
+| Other Agent Skills hosts | that host's skills folder |
+
+Then ask your agent something like *"check whether my Recall@10 is trustworthy"* or *"audit this experiment for leakage"*.
+
+To have the skill used on every research task, add `skills/research-rigor/assets/agents-snippet.md` to your `AGENTS.md` or `CLAUDE.md`.
+
+## The CLI
+
+| Command | Runs your code? | What it does |
+|---|---|---|
+| `rigor profile FILE [--id] [--label]` | no | rows, duplicates, missing values, constant and ID-like columns, proxy-leak candidates |
+| `rigor scan --train A --test B [--id] [--group]` | no | exact ID, row and group overlap between splits, with no sampling |
+| `rigor init` | no | writes a draft `rigor/contract.json` |
+| `rigor run` | **yes** | runs the declared pipeline and records the command, hashes, exit status and outputs |
+| `rigor probe --column T.c --output O` | **yes** | changes only that column and compares the actual outputs |
+| `rigor claim …` | no | binds a reported number to a run, an artifact and a key |
+| `rigor check` / `rigor report` | no | verifies everything recorded; exit `0` satisfied, `1` violation, `2` usage error, `3` insufficient evidence |
+| `rigor demo title-only` | bundled code only | the demo above |
+
+Commands that run code print the exact command first, with no shell. `profile`, `scan`, `check` and `report` never execute project code and never use the network.
+
+### What a probe can and cannot tell you
+
+A probe returns one of three results:
+
+- **`dependence_detected`:** the output changed when only the probed column changed.
+- **`no_dependence_observed`:** nothing changed, and a positive control showed the change reaches the program. This is bounded evidence, not proof.
+- **`inconclusive`:**
+  - failed or nondeterministic runs;
+  - an ineffective intervention;
+  - files written outside the output folder (a possible cache);
+  - a positive control that didn't fire.
+
+Every report lists its limits. Details are in [`references/checks.md`](skills/research-rigor/references/checks.md).
+
+## Repository layout
+
+```text
+skills/research-rigor/        the agent skill (copy this folder)
+  SKILL.md                    workflow: understand → data checks → failure research → tests → report
+  references/                 contract fields, check limits, domain rules, failure-mode catalog
+  assets/                     researcher-subagent prompt, independent-review prompt, AGENTS.md snippet
+src/research_rigor/           the `rigor` CLI (standard library only)
+tests/                        behaviour tests with hand-built oracles: leaky, clean, cached, hard-coded,
+                              nondeterministic and label-peeking pipelines
+```
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+pytest -q
+```
+
+Every check has tests against pipelines whose true behaviour is known by construction. The docs are tested against the code so they can't drift.
+
+## Privacy and security
+
+- There is no telemetry.
+- Run evidence stays in `.rigor/`; add it to `.gitignore`.
+- `run` and `probe` execute the declared command with your privileges and without a sandbox. See [SECURITY.md](SECURITY.md).
+
+## License
+
+MIT

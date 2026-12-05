@@ -1,0 +1,268 @@
+"""The experiment contract: what the experiment was allowed to do and must report.
+
+The contract is the single machine-readable source of declared facts. Validation
+never fills in convenient defaults: anything missing is reported so that
+`check` can say "insufficient evidence" instead of passing.
+"""
+from __future__ import annotations
+
+import csv
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from .util import digest_obj, read_json
+
+SCHEMA_VERSION = "0.1"
+TASKS = {"ranking", "classification", "regression", "other"}
+INTENTS = {"exploratory", "confirmatory", "descriptive"}
+EXPOSURE = {"yes", "no", "unknown"}
+SCOPES = {"full_procedure", "inference_only"}  # does argv re-fit the model, or only score?
+SPLITS = {"development", "final", "single_labeled_set"}
+CANDIDATE_POLICIES = {"full_declared_corpus", "sampled_candidates"}
+OUTPUT_FORMATS = {"ranking_csv", "predictions_csv", "json"}
+
+# Fields each supported metric needs before its value means anything.
+METRIC_REQUIREMENTS = {
+    "recall_at_k": ["k", "aggregation", "empty_relevance_policy", "candidate_policy", "relevance", "ranking_output"],
+    "ndcg_at_k": ["k", "aggregation", "empty_relevance_policy", "candidate_policy", "gain", "relevance",
+                  "ranking_output"],
+}
+SUPPORTED_AGGREGATIONS = {"recall_at_k": {"macro_by_query", "micro"}, "ndcg_at_k": {"macro_by_query"}}
+GAINS = {"linear", "exponential"}
+EMPTY_POLICIES = {"exclude_and_count", "count_as_zero"}
+
+
+@dataclass
+class Problem:
+    path: str          # where in the contract
+    kind: str          # "error" (contradiction/invalid) or "missing" (needed, not declared)
+    message: str
+
+    def as_dict(self) -> dict:
+        return {"path": self.path, "kind": self.kind, "message": self.message}
+
+
+@dataclass
+class Contract:
+    data: dict
+    path: Path
+
+    @property
+    def root(self) -> Path:
+        """Project root: contract lives at <root>/rigor/contract.json."""
+        return self.path.resolve().parent.parent
+
+    @property
+    def digest(self) -> str:
+        return digest_obj(self.data)
+
+    def input(self, input_id: str) -> dict | None:
+        for item in self.data.get("inputs", []):
+            if item.get("id") == input_id:
+                return item
+        return None
+
+    def input_path(self, input_id: str) -> Path:
+        item = self.input(input_id)
+        if item is None:
+            raise KeyError(f"unknown input {input_id!r}")
+        return (self.root / item["path"]).resolve()
+
+    def required_output(self, output_id: str) -> dict | None:
+        for item in self.data.get("required_outputs", []):
+            if item.get("id") == output_id:
+                return item
+        return None
+
+    def pipeline_output(self, output_id: str) -> dict | None:
+        for item in (self.data.get("pipeline") or {}).get("outputs", []):
+            if item.get("id") == output_id:
+                return item
+        return None
+
+
+def load(path: str | Path) -> Contract:
+    return Contract(read_json(path), Path(path))
+
+
+def _columns(path: Path) -> list[str] | None:
+    try:
+        with open(path, newline="", encoding="utf-8") as f:
+            return next(csv.reader(f), [])
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def _split_ref(ref: str) -> tuple[str, str] | None:
+    if not isinstance(ref, str) or "." not in ref:
+        return None
+    input_id, column = ref.split(".", 1)
+    return input_id, column
+
+
+def validate(c: Contract) -> list[Problem]:
+    d, out = c.data, []
+
+    def need(cond: bool, path: str, msg: str, kind: str = "missing") -> None:
+        if not cond:
+            out.append(Problem(path, kind, msg))
+
+    need(d.get("schema_version") == SCHEMA_VERSION, "schema_version",
+         f"schema_version must be {SCHEMA_VERSION!r}", "error")
+    for key in ("experiment_id", "question"):
+        need(isinstance(d.get(key), str) and d[key].strip(), key, f"{key} is required")
+    need(d.get("task") in TASKS, "task", f"task must be one of {sorted(TASKS)}")
+    need(d.get("analysis_intent") in INTENTS, "analysis_intent",
+         f"analysis_intent must be one of {sorted(INTENTS)}")
+    exposure = (d.get("prior_exposure") or {}).get("final_outcomes_seen")
+    need(exposure in EXPOSURE, "prior_exposure.final_outcomes_seen",
+         f"say whether final outcomes were already seen: {sorted(EXPOSURE)}")
+    if d.get("analysis_intent") == "confirmatory" and exposure in ("yes", "unknown"):
+        out.append(Problem("analysis_intent", "error",
+                           "a confirmatory claim needs final outcomes unseen before the plan; "
+                           f"prior exposure is {exposure!r} (label the analysis exploratory or use new data)"))
+
+    # Inputs and their columns.
+    columns: dict[str, list[str] | None] = {}
+    inputs = d.get("inputs") or []
+    need(bool(inputs), "inputs", "declare at least one input")
+    seen = set()
+    for i, item in enumerate(inputs):
+        p = f"inputs[{i}]"
+        iid = item.get("id")
+        need(isinstance(iid, str) and iid, f"{p}.id", "input id is required")
+        if iid in seen:
+            out.append(Problem(f"{p}.id", "error", f"duplicate input id {iid!r}"))
+        seen.add(iid)
+        need(isinstance(item.get("path"), str), f"{p}.path", "input path is required")
+        if isinstance(item.get("path"), str):
+            path = (c.root / item["path"])
+            if not path.exists():
+                out.append(Problem(f"{p}.path", "error", f"input file not found: {item['path']}"))
+            elif item.get("format", "csv") == "csv":
+                columns[iid] = _columns(path)
+                rid = item.get("row_id")
+                if rid and columns[iid] is not None and rid not in columns[iid]:
+                    out.append(Problem(f"{p}.row_id", "error", f"row_id {rid!r} is not a column"))
+
+    # Information policy: allowed vs forbidden model inputs.
+    pol = d.get("information_policy") or {}
+    need(bool(pol.get("model_inputs")), "information_policy.model_inputs",
+         "declare exactly which input columns the model may use")
+    for key in ("model_inputs", "forbidden_model_inputs", "join_keys"):
+        for j, ref in enumerate(pol.get(key) or []):
+            parts = _split_ref(ref)
+            path = f"information_policy.{key}[{j}]"
+            if parts is None:
+                out.append(Problem(path, "error", f"use 'input_id.column', got {ref!r}"))
+                continue
+            iid, col = parts
+            if iid not in columns and c.input(iid) is None:
+                out.append(Problem(path, "error", f"unknown input {iid!r}"))
+            elif columns.get(iid) is not None and col not in columns[iid]:
+                out.append(Problem(path, "error", f"column {col!r} not in input {iid!r}"))
+    # Every column of a model-facing input must be classified: allowed, forbidden, or a key.
+    # An unclassified column (e.g. a full_text copy of the abstract) would escape every probe.
+    classified = set(pol.get("model_inputs") or []) | set(pol.get("forbidden_model_inputs") or []) \
+        | set(pol.get("join_keys") or [])
+    model_facing = {r.split(".", 1)[0] for r in pol.get("model_inputs") or [] if "." in r}
+    for iid in sorted(model_facing):
+        item = c.input(iid) or {}
+        for col in columns.get(iid) or []:
+            ref = f"{iid}.{col}"
+            if ref not in classified and col != item.get("row_id"):
+                out.append(Problem("information_policy", "missing",
+                                   f"column {ref} is unclassified: list it as a model input, a forbidden "
+                                   "input, or a join key"))
+    for j, iid in enumerate(pol.get("evaluation_inputs") or []):
+        if c.input(iid) is None:
+            out.append(Problem(f"information_policy.evaluation_inputs[{j}]", "error",
+                               f"evaluation_inputs lists input ids; {iid!r} is not a declared input"))
+        elif any(r.split(".", 1)[0] == iid for r in pol.get("model_inputs") or []):
+            out.append(Problem(f"information_policy.evaluation_inputs[{j}]", "error",
+                               f"{iid!r} holds evaluation labels but is also listed as a model input"))
+    both = set(pol.get("model_inputs") or []) & set(pol.get("forbidden_model_inputs") or [])
+    for ref in sorted(both):
+        out.append(Problem("information_policy", "error", f"{ref} is both allowed and forbidden"))
+
+    # Pipeline declaration (needed only for run/probe; check never executes it).
+    pipe = d.get("pipeline")
+    if pipe is None:
+        out.append(Problem("pipeline", "missing", "no pipeline declared: `rigor run` and `rigor probe` "
+                                                  "need pipeline.argv and pipeline.outputs"))
+    else:
+        if pipe.get("workdir", "project") not in ("project", "isolated"):
+            out.append(Problem("pipeline.workdir", "error", "workdir must be 'project' or 'isolated'"))
+        if pipe.get("scope", "full_procedure") not in SCOPES:
+            out.append(Problem("pipeline.scope", "error", f"scope must be one of {sorted(SCOPES)}"))
+        need(isinstance(pipe.get("argv"), list) and all(isinstance(a, str) for a in pipe["argv"]),
+             "pipeline.argv", "argv must be a list of strings (no shell command line)", "error")
+        if pipe.get("argv") == [] or not pipe.get("outputs"):
+            out.append(Problem("pipeline", "missing", "pipeline.argv and pipeline.outputs are empty"))
+        for k, rel in enumerate(pipe.get("code") or []):
+            if not (c.root / rel).is_file():
+                out.append(Problem(f"pipeline.code[{k}]", "error", f"code file not found: {rel}"))
+        for k, o in enumerate(pipe.get("outputs") or []):
+            if o.get("format") not in OUTPUT_FORMATS:
+                out.append(Problem(f"pipeline.outputs[{k}].format", "error",
+                                   f"format must be one of {sorted(OUTPUT_FORMATS)}"))
+
+    # Required outputs: a metric name alone is not a definition.
+    for i, ro in enumerate(d.get("required_outputs") or []):
+        p = f"required_outputs[{i}]"
+        need(isinstance(ro.get("id"), str), f"{p}.id", "output id is required")
+        metric = ro.get("metric")
+        for field, allowed in (("split", SPLITS), ("candidate_policy", CANDIDATE_POLICIES), ("gain", GAINS)):
+            if field in ro and ro[field] not in allowed:
+                out.append(Problem(f"{p}.{field}", "error", f"must be one of {sorted(allowed)}"))
+        if metric not in METRIC_REQUIREMENTS:
+            out.append(Problem(f"{p}.metric", "missing",
+                               f"metric {metric!r} has no built-in definition; it can be reported "
+                               "but its identity cannot be checked (supported: "
+                               f"{sorted(METRIC_REQUIREMENTS)})"))
+            continue
+        for field in METRIC_REQUIREMENTS[metric]:
+            need(field in ro, f"{p}.{field}", f"{metric} needs {field!r} to be defined")
+        if "aggregation" in ro and ro["aggregation"] not in SUPPORTED_AGGREGATIONS[metric]:
+            out.append(Problem(f"{p}.aggregation", "error",
+                               f"aggregation must be one of {sorted(SUPPORTED_AGGREGATIONS[metric])}"))
+        if "empty_relevance_policy" in ro and ro["empty_relevance_policy"] not in EMPTY_POLICIES:
+            out.append(Problem(f"{p}.empty_relevance_policy", "error",
+                               f"must be one of {sorted(EMPTY_POLICIES)}"))
+        if "k" in ro and not (isinstance(ro["k"], int) and ro["k"] > 0):
+            out.append(Problem(f"{p}.k", "error", "k must be a positive integer"))
+        rel = ro.get("relevance") or {}
+        if "relevance" in ro and c.input(rel.get("input", "")) is None:
+            out.append(Problem(f"{p}.relevance.input", "error", "relevance must name a declared input"))
+        if "ranking_output" in ro and c.pipeline_output(ro["ranking_output"]) is None:
+            out.append(Problem(f"{p}.ranking_output", "error", "must name a declared pipeline output"))
+
+    for j, item in enumerate(d.get("unresolved") or []):
+        out.append(Problem(f"unresolved[{j}]", "missing", f"unresolved: {item}"))
+    return out
+
+
+def template(experiment_id: str, question: str) -> dict[str, Any]:
+    """A draft for `rigor init`. Unknowns are listed, never guessed."""
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "experiment_id": experiment_id,
+        "question": question,
+        "task": "other",
+        "analysis_intent": "exploratory",
+        "prior_exposure": {"final_outcomes_seen": "unknown"},
+        "inputs": [],
+        "information_policy": {"model_inputs": [], "forbidden_model_inputs": [], "join_keys": [],
+                               "evaluation_inputs": []},
+        "pipeline": {"scope": "full_procedure", "workdir": "isolated", "argv": [], "code": [], "env": {}, "timeout_s": 3600,
+                     "outputs": []},
+        "required_outputs": [],
+        "unresolved": [
+            "declare inputs (id, path, row_id)",
+            "declare which columns the model may and may not use",
+            "define each required output (metric, aggregation, split, ...)",
+            "confirm whether final outcomes were seen before this plan",
+            "declare pipeline.argv and pipeline.outputs (see references/contract.md)",
+        ],
+    }
