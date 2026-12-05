@@ -15,7 +15,7 @@ compatibility: >-
   dependencies). Online failure research needs web access. Without either, follow
   the guided review.
 metadata:
-  version: "0.2.0a1"
+  version: "0.3.0a1"
 ---
 
 # Research Rigor
@@ -64,8 +64,11 @@ Report what you see as observations. Whether something is a violation depends on
 
 ### Phase C: Research known failures
 1. Read `references/failure-modes.md`, a seed catalog by stage and domain.
-2. Search for how *similar* pipelines have failed. Look for this task, data type and method in papers on leakage and reproducibility, benchmark critiques, GitHub issues, competition post-mortems and Q&A threads.
-3. If your host can run subagents (Claude Code's Agent tool, Codex subagents, and others), dispatch one researcher per stage group, in parallel, using `assets/researcher-prompt.md`, with the pipeline card filled in. Otherwise, do the searches yourself.
+2. Match the research effort to the task:
+   - **Standard (the default):** the catalog plus up to 5 targeted searches for this task, data type and method. Keep the 5 hypotheses most likely to apply.
+   - **Deep audit** (only when the user asks for one, or a high-stakes result has unexplained anomalies): if your host can run subagents (Claude Code's Agent tool, Codex subagents, and others), dispatch one researcher per stage group in parallel, using `assets/researcher-prompt.md` with the pipeline card filled in. Otherwise, run the searches yourself.
+
+   Stop searching when new results repeat earlier ones. Record which searches produced a hypothesis that was actually detected, so the effort can be judged afterwards.
 4. Merge the results into a **hypothesis list**. Each item gets:
    - a failure mode;
    - why it could apply here;
@@ -127,6 +130,8 @@ Put the qualification before the headline numbers:
 3. Claims with their status.
 4. A hypothesis table: failure mode · source · test · result · evidence.
 5. Coverage: what was checked, manual, not applicable, or not run.
+
+`rigor check` covers only the automated requirements. Keep the manual and hypothesis results in their own section, and don't fold them into its outcome.
 
 Use the statuses `pass`, `finding`, `inconclusive`, `not_run`, `not_applicable`, `error` and `stale`. Don't give an overall score.
 

@@ -143,6 +143,15 @@ def run_probe(contract: Contract, refs: list[str], output_id: str, *, repeats: i
         candidates = [r for r in pol.get("model_inputs", []) if _split(r)[0] == first_input]
         control_ref = candidates[0] if candidates else None
 
+    for iid, cols in list(by_input.items()) + ([(_split(control_ref)[0], [_split(control_ref)[1]])]
+                                                if control_ref else []):
+        if contract.input(iid) is None:
+            raise ProbeError(f"unknown input {iid!r}")
+        header, _ = _read_csv(contract.input_path(iid))
+        for col in cols:
+            if col not in header:
+                raise ProbeError(f"column {col!r} not in input {iid!r}; nothing was run")
+
     probe_id = new_id("probe")
     pdir = rigor_dir(root) / "probes" / probe_id
     reasons: list[str] = []

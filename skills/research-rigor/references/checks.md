@@ -36,6 +36,8 @@ Read this before interpreting a surprising result. Each entry says what the chec
   - JSON values that already differ between baselines (timings) are treated as noise;
   - a positive control must show that interventions reach the program: either perturbing an allowed column in the same file changes the output, or another declared output changes (e.g. the metrics move when labels are perturbed).
 - **Results:** `dependence_detected` / `no_dependence_observed` / `inconclusive`.
+- **What `check` requires:** for each forbidden column and each label column, a current probe that changed *that* column and compared *the model output behind the metric*. Every run the probe rests on (baselines, interventions, the positive control, and the modified input copies) must still exist unchanged. Otherwise the result is `not_run` or `stale`.
+- **Scope:** with `pipeline.scope: inference_only`, only scoring was re-run, so the report states that training-time use was not checked.
 - **Cannot establish:**
   - non-use: a column may matter only for rows or code paths these data don't exercise;
   - effects through caches built before the probe, when `workdir` is `project` (use `isolated`);
@@ -46,7 +48,8 @@ Read this before interpreting a surprising result. Each entry says what the chec
 ## CLAIM-BINDING (`rigor claim` + `rigor check`)
 - **Tests:** a reported value is the number recorded under a named key by a complete, unmodified, current run. For `recall_at_k` and `ndcg_at_k`, the value is recomputed from that run's ranking and label files under the declared k, aggregation and empty-relevance policy.
 - **Stale when:** the contract, an input, the code or the output file changed after the run.
-- **Cannot establish:** that the logs weren't edited by their author. That needs independent or protected evaluation. Metrics without a built-in recomputation come out `inconclusive`: the binding is checked, the definition is not.
+- **Two separate comparisons:** the claim's `decimals` affect only *reported vs. recorded*. Metric identity (*recorded vs. recomputed*) uses the raw recorded value, with a tolerance of half a unit in the last decimal the artifact itself wrote. Changing the display precision can't make a wrong metric pass.
+- **Cannot establish:** that the declared candidate policy was the one used, or that the logs weren't edited by their author. That needs independent or protected evaluation. Metrics without a built-in recomputation come out `inconclusive`: the binding is checked, the definition is not.
 
 ## Outcome
 - `requirements satisfied within declared scope`: every required check has evidence and passes.

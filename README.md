@@ -16,9 +16,9 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.2.0a1).**
+> **Status: alpha (0.3.0a1).**
 > - **CLI support:** CSV inputs; ranking and prediction outputs; Recall@k and nDCG@k recomputation.
-> - **Agent hosts:** the skill uses the open Agent Skills format. Tested with Claude Code; other hosts are not yet tested.
+> - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
 
 ## Quick start
@@ -63,7 +63,8 @@ To have the skill used on every research task, add `skills/research-rigor/assets
 | `rigor run` | **yes** | runs the declared pipeline and records the command, hashes, exit status and outputs |
 | `rigor probe --column T.c --output O` | **yes** | changes only that column and compares the actual outputs |
 | `rigor claim …` | no | binds a reported number to a run, an artifact and a key |
-| `rigor check` / `rigor report` | no | verifies everything recorded; exit `0` satisfied, `1` violation, `2` usage error, `3` insufficient evidence |
+| `rigor check` | no | verifies everything recorded; **use this to gate CI**: exit `0` satisfied, `1` violation, `2` usage error, `3` insufficient evidence |
+| `rigor report` | no | renders the same result as Markdown; exits `0` whenever the report is written, whatever it says |
 | `rigor demo title-only` | bundled code only | the demo above |
 
 Commands that run code print the exact command first, with no shell. `profile`, `scan`, `check` and `report` never execute project code and never use the network.
@@ -101,7 +102,7 @@ pip install -e ".[dev]"
 pytest -q
 ```
 
-Every check has tests against pipelines whose true behaviour is known by construction. The docs are tested against the code so they can't drift.
+Every check has tests against pipelines whose true behaviour is known by construction. Doc tests check that documented commands, enum values, the example contract's shape and the skill's size match the code; they do not execute every documented workflow.
 
 ## Privacy and security
 

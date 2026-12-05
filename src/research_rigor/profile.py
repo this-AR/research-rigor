@@ -47,7 +47,7 @@ def profile(path: Path, *, id_col: str | None = None, label: str | None = None) 
         if uniq <= 1:
             note["flag"] = "constant"
         elif uniq == n and c != id_col:
-            note["flag"] = "unique per row (an ID? never a feature)"
+            note["flag"] = "all values distinct: review whether this is an identifier or a measurement"
         elif n and missing / n > 0.5:
             note["flag"] = "mostly missing"
         out["column_notes"].append(note)

@@ -31,23 +31,39 @@ def _finding(rule, subject, status, observation, *, severity=None, action="", ev
             "limits": limits or []}
 
 
-def _probe_finding(contract: Contract, ref: str, *, whole_input: bool = False) -> dict:
-    """INPUT-USE for a forbidden column, or LABEL-USE for an evaluation input (any column probed)."""
-    root = contract.root
-    rule = "LABEL-USE" if whole_input else "INPUT-USE"
-    covers = (lambda p: any(r.split(".", 1)[0] == ref for r in p.get("refs", []))) if whole_input \
-        else (lambda p: ref in p.get("refs", []))
-    relevant = [p for p in list_probes(root) if covers(p)]
-    hint = f"{ref}.<column>" if whole_input else ref
-    result = _probe_status(contract, ref, relevant, hint)
+def model_outputs(contract: Contract) -> list[str]:
+    """Outputs whose dependence matters: the rankings behind required metrics, else every
+    ranking/prediction output. A probe of some other output (a diagnostic) covers nothing."""
+    pipe_outs = {o.get("id"): o.get("format") for o in (contract.data.get("pipeline") or {}).get("outputs", [])}
+    used = [ro["ranking_output"] for ro in contract.data.get("required_outputs") or [] if ro.get("ranking_output")]
+    outs = used or [oid for oid, fmt in pipe_outs.items() if fmt in ("ranking_csv", "predictions_csv")]
+    return list(dict.fromkeys(outs))
+
+
+def label_refs(contract: Contract, iid: str) -> list[str]:
+    """Label-bearing columns of an evaluation input: from the relevance definitions that read it,
+    plus any listed in information_policy.label_columns. Unknown -> [] (inconclusive)."""
+    refs = [r for r in (contract.data.get("information_policy") or {}).get("label_columns") or []
+            if r.split(".", 1)[0] == iid]
+    for ro in contract.data.get("required_outputs") or []:
+        rel = ro.get("relevance") or {}
+        if rel.get("input") == iid and rel.get("item_col"):
+            refs.append(f"{iid}.{rel['item_col']}")
+    return list(dict.fromkeys(refs))
+
+
+def _probe_finding(contract: Contract, ref: str, output_id: str, *, rule: str = "INPUT-USE") -> dict:
+    relevant = [p for p in list_probes(contract.root) if ref in p.get("refs", []) and p.get("output") == output_id]
+    result = _probe_status(contract, ref, relevant, ref, output_id)
     result["rule"] = rule
-    if whole_input and result["status"] == "finding":
+    result["subject"] = f"{ref} -> {output_id}"
+    if rule == "LABEL-USE" and result["status"] == "finding":
         result["action"] = (f"{ref} holds evaluation labels: the model's outputs must not depend on it. "
                             "Find where the pipeline reads it before producing outputs.")
     return result
 
 
-def _probe_status(contract: Contract, ref: str, relevant: list, hint: str) -> dict:
+def _probe_status(contract: Contract, ref: str, relevant: list, hint: str, output_id: str) -> dict:
     root = contract.root
     if not (contract.data.get("pipeline") or {}).get("argv"):
         return _finding("INPUT-USE", ref, "not_run",
@@ -55,7 +71,8 @@ def _probe_status(contract: Contract, ref: str, relevant: list, hint: str) -> di
                         action="declare pipeline.argv and run `rigor probe`")
     if not relevant:
         return _finding("INPUT-USE", ref, "not_run", f"{ref} must not influence model outputs, "
-                        "but no probe has tested it", action=f"run `rigor probe --column {hint}`")
+                        f"but no probe has compared output {output_id} while changing it",
+                        action=f"run `rigor probe --column {hint} --output {output_id}`")
     p = relevant[-1]  # most recent
     ev = {"probe": p["probe_id"], "result": p["result"], "probed": p.get("refs")}
     joint = [r for r in p.get("refs", []) if r != ref]
@@ -64,9 +81,15 @@ def _probe_status(contract: Contract, ref: str, relevant: list, hint: str) -> di
     if p.get("contract_digest") != contract.digest:
         return _finding("INPUT-USE", ref, "stale", "the contract changed after the latest probe",
                         action="re-run the probe", evidence=ev)
-    for run_id in p.get("baseline_runs", []):
+    # Every run the conclusion rests on must still exist and match its record:
+    # baselines, interventions and the positive control alike.
+    run_ids = list(p.get("baseline_runs", []))
+    run_ids += [i["run_id"] for i in p.get("interventions", []) if i.get("run_id")]
+    if (p.get("positive_control") or {}).get("run_id"):
+        run_ids.append(p["positive_control"]["run_id"])
+    for run_id in run_ids:
         run = load_run(root, run_id)
-        why = staleness(contract, run) if run else ["baseline run missing"]
+        why = staleness(contract, run) if run else [f"run {run_id} is missing"]
         if why:
             return _finding("INPUT-USE", ref, "stale", "probe evidence is out of date: " + "; ".join(why),
                             action="re-run the probe", evidence=ev)
@@ -86,9 +109,12 @@ def _probe_status(contract: Contract, ref: str, relevant: list, hint: str) -> di
                "so the intervention reached the program"
                if ctrl.get("kind") == "other_output_changed"
                else f"perturbing the allowed column {ctrl.get('column')} did change the output")
+        scope = (contract.data.get("pipeline") or {}).get("scope", "full_procedure")
+        scope_note = ("; scope inference_only: only scoring was re-run, so use of this input during "
+                      "training was not checked") if scope == "inference_only" else ""
         return _finding("INPUT-USE", ref, "pass",
                         f"no change in the compared output under {len(p.get('interventions', []))} "
-                        f"interventions; positive control: {how}",
+                        f"interventions; positive control: {how}{scope_note}",
                         evidence=ev, limits=p.get("limits"))
     return _finding("INPUT-USE", ref, "inconclusive", "; ".join(p.get("reasons", [])) or "inconclusive",
                     action="see the probe record and resolve the listed reasons", evidence=ev,
@@ -105,10 +131,20 @@ def run_check(contract: Contract) -> dict[str, Any]:
                                  action="fix the contract" if status == "finding" else "complete the contract"))
 
     pol = contract.data.get("information_policy") or {}
+    outs = model_outputs(contract)
     for ref in pol.get("forbidden_model_inputs") or []:
-        findings.append(_probe_finding(contract, ref))
+        for oid in outs:
+            findings.append(_probe_finding(contract, ref, oid))
     for iid in pol.get("evaluation_inputs") or []:
-        findings.append(_probe_finding(contract, iid, whole_input=True))
+        refs = label_refs(contract, iid)
+        if not refs:
+            findings.append(_finding("LABEL-USE", iid, "inconclusive",
+                                     f"which column of {iid} holds the labels is not declared, so label "
+                                     "use cannot be probed", action="declare it via required_outputs[]."
+                                     "relevance or information_policy.label_columns"))
+        for ref in refs:
+            for oid in outs:
+                findings.append(_probe_finding(contract, ref, oid, rule="LABEL-USE"))
 
     claims = load_claims(contract)
     for c in claims:
@@ -136,6 +172,7 @@ def run_check(contract: Contract) -> dict[str, Any]:
         "analysis_intent": contract.data.get("analysis_intent"),
         "prior_exposure": (contract.data.get("prior_exposure") or {}).get("final_outcomes_seen"),
         "contract_digest": contract.digest,
+        "pipeline_scope": (contract.data.get("pipeline") or {}).get("scope", "full_procedure"),
         "outcome": outcome,
         "exit_code": EXIT[outcome],
         "counts": counts,

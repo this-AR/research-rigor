@@ -93,13 +93,15 @@ def scan(first: Path, second: Path, *, id_col: str | None = None, group_col: str
     observations = [
         {"check": "id_overlap", "applicable": bool(id_col), "count": id_overlap if id_col else None,
          "unit": f"{labels[1]} rows whose {id_col} also occurs in {labels[0]}" if id_col else None},
-        {"check": "exact_row_overlap", "applicable": True, "count": row_overlap,
+        {"check": "exact_row_overlap", "applicable": bool(content_cols),
+         "count": row_overlap if content_cols else None,
          "unit": f"{labels[1]} rows identical to a {labels[0]} row on {len(content_cols)} shared columns "
                  f"(excluding id and {sorted(exclude) or 'nothing'})"},
         {"check": "group_overlap", "applicable": bool(group_col),
          "count": len(groups_shared) if group_col else None,
          "unit": f"distinct {group_col} values present in both files" if group_col else None},
-        {"check": "duplicates_within_first", "applicable": True, "count": dup_within_1,
+        {"check": "duplicates_within_first", "applicable": bool(content_cols),
+         "count": dup_within_1 if content_cols else None,
          "unit": f"repeated rows inside {labels[0]}"},
     ]
     return {

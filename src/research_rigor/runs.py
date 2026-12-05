@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 from .contract import Contract
-from .util import atomic_write_json, new_id, now_iso, read_json, sha256_file
+from .util import atomic_write_json, new_id, now_iso, read_json, sha256_file, sha256_path
 
 PLACEHOLDER = re.compile(r"\{(input:[A-Za-z0-9_\-]+|out|python)\}")
 TAIL = 4000
@@ -114,7 +114,7 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
     code_records = []
     for rel in pipe.get("code", []):
         p = (root / rel)
-        code_records.append({"path": rel, "sha256": sha256_file(p) if p.exists() else None})
+        code_records.append({"path": rel, "sha256": sha256_path(p) if p.exists() else None})
 
     # isolated: run in a fresh folder holding only the declared code, so files the
     # program left in the project earlier (caches, stale outputs) are out of reach.
@@ -157,7 +157,11 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
 
     outputs = []
     for o in pipe.get("outputs", []):
-        p = out_dir / o["path"]
+        p = (out_dir / o["path"]).resolve()
+        if not p.is_relative_to(out_dir.resolve()):
+            reasons.append(f"output {o['id']} path escapes the run's output folder")
+            outputs.append({"id": o["id"], "path": o["path"], "format": o.get("format"), "sha256": None})
+            continue
         ok = p.is_file()
         if not ok:
             reasons.append(f"missing output {o['id']} ({o['path']})")
@@ -211,15 +215,14 @@ def staleness(contract: Contract, manifest: dict) -> list[str]:
     if manifest.get("contract_digest") != contract.digest:
         why.append("contract changed since the run")
     for rec in manifest.get("inputs", []):
-        if rec.get("overridden"):
-            continue
         p = root / rec["path"]
         cur = sha256_file(p) if p.exists() else None
         if cur != rec.get("sha256"):
-            why.append(f"input {rec['id']} changed since the run")
+            why.append(f"{'modified probe copy of ' if rec.get('overridden') else ''}input {rec['id']} "
+                       "changed or is missing since the run")
     for rec in manifest.get("code", []):
         p = root / rec["path"]
-        cur = sha256_file(p) if p.exists() else None
+        cur = sha256_path(p) if p.exists() else None
         if cur != rec.get("sha256"):
             why.append(f"code {rec['path']} changed since the run")
     for o in manifest.get("outputs", []):

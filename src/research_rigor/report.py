@@ -39,7 +39,14 @@ def render_markdown(res: dict) -> str:
         add(f"No violation found, but {len(gaps)} required check(s) lack sufficient evidence.")
     add("")
     add(f"Analysis intent: {res.get('analysis_intent')} · final outcomes seen before the plan: "
-        f"{res.get('prior_exposure')}")
+        f"{res.get('prior_exposure')} · pipeline scope: {res.get('pipeline_scope')}")
+    if res.get("pipeline_scope") == "inference_only":
+        add("")
+        add("**Scope limit:** probes re-ran only scoring (inference_only). Use of any input during "
+            "training, feature selection or tuning was not checked.")
+    add("")
+    add("These are automated checks of declared requirements. Manual review findings (for example the "
+        "failure-mode hypothesis table) are separate and are not included in this outcome.")
     add("")
 
     if violations:

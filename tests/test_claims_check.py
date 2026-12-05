@@ -123,7 +123,7 @@ def test_contract_change_makes_probe_stale(make_project):
     from research_rigor.contract import load
     res = run_check(load(c.path))
     statuses = {f["subject"]: f["status"] for f in res["findings"] if f["rule"] == "INPUT-USE"}
-    assert statuses["papers.abstract"] == "stale"
+    assert statuses["papers.abstract -> ranking"] == "stale"
 
 
 def test_report_has_no_absolute_paths(make_project, tmp_path):

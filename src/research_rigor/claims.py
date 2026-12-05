@@ -30,6 +30,15 @@ def add_claim(contract: Contract, claim: dict) -> None:
     atomic_write_json(claims_path(contract), {"claims": claims})
 
 
+def recorded_tolerance(recorded: float) -> float:
+    """Half a unit in the last decimal the artifact itself carries (0.373 -> 0.0005), floored at 1e-9.
+    Metric identity uses this, never the claim's display decimals."""
+    text = repr(float(recorded))
+    if "e" in text or "." not in text:
+        return 1e-9
+    return max(0.5 * 10 ** -len(text.split(".")[1]), 1e-9)
+
+
 def _round_eq(a: float, b: float, decimals: int) -> bool:
     return round(a, decimals) == round(b, decimals)
 
@@ -83,6 +92,8 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
     if not isinstance(recorded, (int, float)) or isinstance(recorded, bool):
         return done("finding", f"{claim['key']} is not a number")
     decimals = int(claim.get("decimals", 4))
+    if not 0 <= decimals <= 12:
+        return done("finding", f"decimals must be between 0 and 12, got {decimals}")
     f["evidence"].update(artifact=claim["artifact"], key=claim["key"], recorded=recorded,
                          reported=claim["value"], decimals=decimals)
     if not _round_eq(float(claim["value"]), float(recorded), decimals):
@@ -105,6 +116,10 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
                                              rel.get("item_col", "item_id"), rel.get("grade_col"))
             common = dict(k=ro["k"], aggregation=ro["aggregation"],
                           empty_relevance_policy=ro["empty_relevance_policy"])
+            pop = ro.get("query_population")  # optional explicit population, independent of the outputs
+            if pop:
+                pop_rec = next(i for i in run["inputs"] if i["id"] == pop["input"])
+                common["queries"] = O.read_column(root / pop_rec["path"], pop["column"])
             if ro["metric"] == "recall_at_k":
                 res = O.recall_at_k(O.read_ranking(rank_path), {q: set(v) for q, v in graded.items()}, **common)
             else:
@@ -113,7 +128,9 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract", None)
         f["evidence"]["recomputed"] = res
-        if res["value"] is None or not _round_eq(res["value"], float(recorded), decimals):
+        tol = recorded_tolerance(recorded)
+        f["evidence"]["identity_tolerance"] = tol
+        if res["value"] is None or abs(res["value"] - float(recorded)) > tol:
             return done("finding",
                         f"the run recorded {recorded}, but {ro['metric']} (k={ro['k']}, {ro['aggregation']}, "
                         f"{ro['empty_relevance_policy']}) recomputed from its outputs is {res['value']}: "

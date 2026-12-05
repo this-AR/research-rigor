@@ -11,6 +11,9 @@ import sys
 from pathlib import Path
 
 from . import __version__
+from .outputs import OutputError
+from .probe import ProbeError
+from .runs import RunError
 
 DEFAULT_CONTRACT = "rigor/contract.json"
 
@@ -245,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)
-    except (OSError, ValueError, KeyError, RuntimeError) as e:
+    except (OSError, ValueError, KeyError, RuntimeError, ProbeError, OutputError, RunError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

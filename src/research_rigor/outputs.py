@@ -16,8 +16,10 @@ class OutputError(Exception):
 
 
 def read_ranking(path: Path) -> dict[str, list[str]]:
-    """ranking_csv: columns query_id, item_id, rank (1 = best). Ties and duplicates are errors."""
-    rows: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    """ranking_csv: columns query_id, item_id, rank. Per query, ranks must be exactly 1..n
+    (no gaps, ties, zeros or negatives) and no item may repeat.
+    Error messages cite line numbers, never raw ids, because they can reach shared reports."""
+    rows: dict[str, list[tuple[int, str, int]]] = defaultdict(list)
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         missing = {"query_id", "item_id", "rank"} - set(reader.fieldnames or [])
@@ -28,18 +30,28 @@ def read_ranking(path: Path) -> dict[str, list[str]]:
                 rank = int(r["rank"])
             except ValueError:
                 raise OutputError(f"{path.name}:{line_no}: rank is not an integer") from None
-            rows[r["query_id"]].append((rank, r["item_id"]))
+            rows[r["query_id"]].append((rank, r["item_id"], line_no))
     ranking = {}
     for qid, items in rows.items():
         items.sort()
-        ranks = [r for r, _ in items]
-        ids = [i for _, i in items]
-        if len(set(ranks)) != len(ranks):
-            raise OutputError(f"{path.name}: query {qid!r} has tied ranks; break ties deterministically and declare how")
+        ranks = [r for r, _, _ in items]
+        ids = [i for _, i, _ in items]
+        first_line = min(ln for _, _, ln in items)
+        if ranks != list(range(1, len(ranks) + 1)):
+            raise OutputError(f"{path.name}: the query first seen on line {first_line} has ranks that are not "
+                              "exactly 1..n (gap, tie, zero or negative rank)")
         if len(set(ids)) != len(ids):
-            raise OutputError(f"{path.name}: query {qid!r} lists an item twice")
+            raise OutputError(f"{path.name}: the query first seen on line {first_line} lists an item twice")
         ranking[qid] = ids
     return ranking
+
+
+def read_column(path: Path, column: str) -> list[str]:
+    with open(path, newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        if column not in (reader.fieldnames or []):
+            raise OutputError(f"{path.name}: no column {column!r}")
+        return sorted({r[column] for r in reader})
 
 
 def read_predictions(path: Path) -> dict[str, str]:
@@ -49,9 +61,9 @@ def read_predictions(path: Path) -> dict[str, str]:
         reader = csv.DictReader(f)
         if not {"id", "prediction"} <= set(reader.fieldnames or []):
             raise OutputError(f"{path.name}: predictions_csv needs columns id,prediction")
-        for r in reader:
+        for line_no, r in enumerate(reader, start=2):
             if r["id"] in out:
-                raise OutputError(f"{path.name}: id {r['id']!r} appears twice")
+                raise OutputError(f"{path.name}:{line_no}: an id appears twice")
             out[r["id"]] = r["prediction"]
     return out
 
@@ -68,6 +80,7 @@ def read_graded_relevance(path: Path, query_col: str, item_col: str,
             raise OutputError(f"{path.name}: relevance needs columns {sorted(need)}")
         for r in reader:
             g = float(r[grade_col]) if grade_col else 1.0
+            rel[r[query_col]]  # a judged query stays in the population even if nothing is relevant
             if g > 0:
                 rel[r[query_col]][r[item_col]] = max(g, rel[r[query_col]].get(r[item_col], 0.0))
     return dict(rel)

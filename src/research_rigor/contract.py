@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import csv
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .util import digest_obj, read_json
@@ -24,8 +24,8 @@ OUTPUT_FORMATS = {"ranking_csv", "predictions_csv", "json"}
 
 # Fields each supported metric needs before its value means anything.
 METRIC_REQUIREMENTS = {
-    "recall_at_k": ["k", "aggregation", "empty_relevance_policy", "candidate_policy", "relevance", "ranking_output"],
-    "ndcg_at_k": ["k", "aggregation", "empty_relevance_policy", "candidate_policy", "gain", "relevance",
+    "recall_at_k": ["split", "k", "aggregation", "empty_relevance_policy", "candidate_policy", "relevance", "ranking_output"],
+    "ndcg_at_k": ["split", "k", "aggregation", "empty_relevance_policy", "candidate_policy", "gain", "relevance",
                   "ranking_output"],
 }
 SUPPORTED_AGGREGATIONS = {"recall_at_k": {"macro_by_query", "micro"}, "ndcg_at_k": {"macro_by_query"}}
@@ -83,7 +83,10 @@ class Contract:
 
 
 def load(path: str | Path) -> Contract:
-    return Contract(read_json(path), Path(path))
+    data = read_json(path)
+    if not isinstance(data, dict):
+        raise ValueError(f"{path}: a contract must be a JSON object, got {type(data).__name__}")
+    return Contract(data, Path(path))
 
 
 def _columns(path: Path) -> list[str] | None:
@@ -150,7 +153,7 @@ def validate(c: Contract) -> list[Problem]:
     pol = d.get("information_policy") or {}
     need(bool(pol.get("model_inputs")), "information_policy.model_inputs",
          "declare exactly which input columns the model may use")
-    for key in ("model_inputs", "forbidden_model_inputs", "join_keys"):
+    for key in ("model_inputs", "forbidden_model_inputs", "join_keys", "label_columns"):
         for j, ref in enumerate(pol.get(key) or []):
             parts = _split_ref(ref)
             path = f"information_policy.{key}[{j}]"
@@ -201,9 +204,13 @@ def validate(c: Contract) -> list[Problem]:
         if pipe.get("argv") == [] or not pipe.get("outputs"):
             out.append(Problem("pipeline", "missing", "pipeline.argv and pipeline.outputs are empty"))
         for k, rel in enumerate(pipe.get("code") or []):
-            if not (c.root / rel).is_file():
-                out.append(Problem(f"pipeline.code[{k}]", "error", f"code file not found: {rel}"))
+            if not (c.root / rel).exists():
+                out.append(Problem(f"pipeline.code[{k}]", "error", f"code file or folder not found: {rel}"))
         for k, o in enumerate(pipe.get("outputs") or []):
+            op = str(o.get("path", ""))
+            if not op or Path(op).is_absolute() or PurePosixPath(op.replace("\\", "/")).is_absolute()                     or ".." in PurePosixPath(op.replace("\\", "/")).parts or ":" in op:
+                out.append(Problem(f"pipeline.outputs[{k}].path", "error",
+                                   "output paths must be relative and stay inside the run's {out} folder"))
             if o.get("format") not in OUTPUT_FORMATS:
                 out.append(Problem(f"pipeline.outputs[{k}].format", "error",
                                    f"format must be one of {sorted(OUTPUT_FORMATS)}"))

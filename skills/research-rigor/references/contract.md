@@ -62,9 +62,12 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `pipeline.workdir` | `isolated`, `project` | `isolated` (recommended) runs each execution in a fresh folder that holds only the files in `pipeline.code`, so caches and stale files in the project can't influence probes. List every file or folder the program imports in `code`. `project` runs in the project folder. |
 | `pipeline.argv` | list of strings | Run without a shell. Placeholders: `{input:ID}` (the probe swaps in modified copies), `{out}` (a fresh folder per run; write every output and cache there), `{python}` (the interpreter rigor runs under). |
 | `pipeline.code` | paths | Hashed, so a code change makes runs and claims stale. |
+| `pipeline.outputs[].path` | relative path | Must stay inside the run's `{out}` folder: absolute paths and `..` are rejected, so a run can't claim files that it didn't write. |
 | `pipeline.outputs[].format` | `ranking_csv` (query_id,item_id,rank), `predictions_csv` (id,prediction), `json` | Probes compare `ranking_csv` and `predictions_csv`; claims read `json`. |
-| `required_outputs[].split` | `development`, `final`, `single_labeled_set` | Which data the number comes from. |
-| `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | Whether every corpus item is ranked, or only a sample of candidates. |
+| `required_outputs[].split` | `development`, `final`, `single_labeled_set` | **Required.** Which data the number comes from. |
+| `…candidate_policy` | `full_declared_corpus`, `sampled_candidates` | A *declaration* of which items the ranker could choose from. `check` records it but doesn't verify it: no candidate inventory is checked. |
+| `…query_population` | `{"input": ID, "column": COL}`, optional | The exact query set the metric averages over, read from an input rather than inferred from the outputs. Without it, the population is every query in the label file (including judged queries with no relevant item) plus every ranked query. |
+| `information_policy.label_columns` | `input.column`, optional | Label columns of an evaluation input when no `relevance` definition names them (e.g. a `target` column). Label use is probed on these columns; if none are known, label use is reported as inconclusive. |
 | `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k` | Metrics that `check` recomputes from the run's ranking and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
 | `…gain` (nDCG only) | `linear`, `exponential` | gain = g, or 2^g − 1. The two differ whenever grades go above 1. The ideal DCG uses every judged relevant item of the query, cut at k. |
 | `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. |
@@ -76,4 +79,6 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 
 - **Classify every column** of an input the model reads: allowed, forbidden, join key, or that input's `row_id`. An unclassified column is reported, because it could be a copy of a forbidden one.
 - **Pipelines must read inputs from the paths in `argv`.** If the code opens `data/papers.csv` directly, the probe's modified copies never reach it, and the probe comes out inconclusive.
+- **Probe the output that carries the metric.** Input-use and label-use requirements are checked against the ranking named by each `required_outputs[].ranking_output`, or against every ranking/prediction output if none is named. A probe of a diagnostic output does not count.
+- **Ranking files** must give each query the ranks 1..n exactly: no gaps, ties, zeros or negatives.
 - **Determinism:** two unmodified runs must produce identical rankings or predictions. Set seeds, and `PYTHONHASHSEED` if you iterate over sets.

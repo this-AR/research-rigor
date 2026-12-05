@@ -13,6 +13,16 @@ from typing import Any
 CHUNK = 1 << 20
 
 
+def sha256_path(path: str | Path) -> str:
+    """sha256 of a file, or of a folder's sorted (relative path, file hash) list."""
+    p = Path(path)
+    if not p.is_dir():
+        return sha256_file(p)
+    entries = sorted((f.relative_to(p).as_posix(), sha256_file(f)) for f in p.rglob("*")
+                     if f.is_file() and "__pycache__" not in f.parts)
+    return sha256_bytes(canonical_json(entries))
+
+
 def sha256_file(path: str | Path) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
