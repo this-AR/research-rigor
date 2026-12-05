@@ -21,6 +21,24 @@ Research Rigor makes the agent:
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.
 
+## What research is this for?
+
+Research Rigor checks selected properties of data-driven experiments against their declared inputs, recorded runs and reported metrics. Automated support currently covers CSV data checks, controlled comparisons of ranking or prediction outputs, and Recall@k/nDCG@k recomputation. Other metrics and pipeline properties get explicitly limited or guided review.
+
+| Area | What runs | How it has been tested |
+|---|---|---|
+| Ranking from CSV inputs (IR, recommender systems) | Automated: input and label probes, evidence checks, Recall@k / nDCG@k recomputation | Constructed test pipelines and the bundled demo |
+| Classification / regression with CSV inputs | Automated: data checks and prediction-dependence probes. Metric formulas are **not** recomputed: claims are bound to the run, but their definition is reported as unchecked | Constructed test pipelines |
+| Split overlap | Automated: exact ID, row and group overlap. No near-duplicate or semantic matching | Constructed test pipelines |
+| Proxy features | Automated screening: exact-value heuristic that lists candidates, not verdicts | Constructed test pipelines |
+| Candidate sets (sampled vs. full corpus) | Declared, not verified | — |
+| Biometrics, NLP, vision, forecasting | Guided review by the agent, plus the checks above on exported CSV metadata, scores or predictions | Not yet trialled on real projects |
+| Nondeterministic training | Probes come out inconclusive | — |
+
+A pipeline that reads images or text can still be checked automatically if it exports CSV score or prediction tables. A CSV pipeline can still hide training-time or temporal leakage that a column probe can't establish.
+
+Not a fit: theoretical work, literature reviews, or general debugging. Planned domain support, and what it takes to claim it, is in [ROADMAP.md](ROADMAP.md).
+
 ## Quick start
 
 ```bash
