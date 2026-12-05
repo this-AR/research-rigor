@@ -30,13 +30,14 @@ def add_claim(contract: Contract, claim: dict) -> None:
     atomic_write_json(claims_path(contract), {"claims": claims})
 
 
-def recorded_tolerance(recorded: float) -> float:
-    """Half a unit in the last decimal the artifact itself carries (0.373 -> 0.0005), floored at 1e-9.
-    Metric identity uses this, never the claim's display decimals."""
-    text = repr(float(recorded))
-    if "e" in text or "." not in text:
-        return 1e-9
-    return max(0.5 * 10 ** -len(text.split(".")[1]), 1e-9)
+def recorded_tolerance(recorded: float, recorded_decimals: int | None = None) -> float:
+    """How far the recorded value may sit from the recomputed one and still be the same metric.
+    Strict (floating-point noise only) unless the contract declares that the pipeline rounds the metric
+    to `recorded_decimals` places. Never derived from the claim's display decimals, nor from how the
+    number happens to be spelled in the artifact (1.0000 parses to 1.0)."""
+    if recorded_decimals is not None:
+        return 0.5 * 10 ** -recorded_decimals + 1e-12
+    return max(1e-9, 1e-9 * abs(float(recorded)))
 
 
 def _round_eq(a: float, b: float, decimals: int) -> bool:
@@ -128,7 +129,7 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract", None)
         f["evidence"]["recomputed"] = res
-        tol = recorded_tolerance(recorded)
+        tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
         f["evidence"]["identity_tolerance"] = tol
         if res["value"] is None or abs(res["value"] - float(recorded)) > tol:
             return done("finding",
@@ -155,7 +156,7 @@ def check_claim(contract: Contract, claim: dict) -> dict[str, Any]:
             return done("inconclusive", f"could not recompute {ro['metric']}: {e}",
                         "complete the output definition in the contract, or fix the outputs", None)
         f["evidence"]["recomputed"] = res
-        tol = recorded_tolerance(recorded)
+        tol = recorded_tolerance(recorded, ro.get("recorded_decimals"))
         f["evidence"]["identity_tolerance"] = tol
         how = ", ".join(f"{k}={ro[k]}" for k in ("average", "positive_class", "missing_prediction_policy") if k in ro)
         if abs(res["value"] - float(recorded)) > tol:

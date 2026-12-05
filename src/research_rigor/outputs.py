@@ -54,18 +54,37 @@ def read_column(path: Path, column: str) -> list[str]:
         return sorted({r[column] for r in reader})
 
 
-def read_predictions(path: Path) -> dict[str, str]:
-    """predictions_csv: columns id, prediction. Values compared as strings."""
-    out: dict[str, str] = {}
+def csv_rows(path: Path, required: set[str]):
+    """Yield (line_no, row) with every cell whitespace-trimmed. A row with more or fewer fields than
+    the header is an error with its line number, never a crash or a silently shortened row."""
     with open(path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
-        if not {"id", "prediction"} <= set(reader.fieldnames or []):
-            raise OutputError(f"{path.name}: predictions_csv needs columns id,prediction")
-        for line_no, r in enumerate(reader, start=2):
-            if r["id"] in out:
-                raise OutputError(f"{path.name}:{line_no}: an id appears twice")
-            out[r["id"]] = r["prediction"]
+        missing = set(required) - set(reader.fieldnames or [])
+        if missing:
+            raise OutputError(f"{path.name}: needs columns {sorted(required)}; missing {sorted(missing)}")
+        for r in reader:
+            if None in r or None in r.values():
+                raise OutputError(f"{path.name}:{reader.line_num}: the row has a different number of fields "
+                                  "than the header")
+            yield reader.line_num, {k: v.strip() for k, v in r.items()}
+
+
+def _unique(path: Path, pairs, what: str) -> dict[str, str]:
+    """ids are compared after trimming, so ' b' and 'b' are the same id: a second one is an error."""
+    out: dict[str, str] = {}
+    for line_no, key, value in pairs:
+        if not key:
+            raise OutputError(f"{path.name}:{line_no}: empty {what} id")
+        if key in out:
+            raise OutputError(f"{path.name}:{line_no}: a {what} id appears twice (after trimming spaces)")
+        out[key] = value
     return out
+
+
+def read_predictions(path: Path) -> dict[str, str]:
+    """predictions_csv: columns id, prediction. Values compared as trimmed strings."""
+    return _unique(path, ((ln, r["id"], r["prediction"]) for ln, r in csv_rows(path, {"id", "prediction"})),
+                   "prediction")
 
 
 def read_graded_relevance(path: Path, query_col: str, item_col: str,
@@ -213,23 +232,14 @@ def compare_outputs(a, b, fmt: str, k: int | None = None) -> dict:
 
 def read_targets(path: Path, id_col: str, target_col: str) -> dict[str, str]:
     """id -> target value (whitespace-trimmed strings). The target file defines the evaluation population."""
-    out: dict[str, str] = {}
-    with open(path, newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        if not {id_col, target_col} <= set(reader.fieldnames or []):
-            raise OutputError(f"{path.name}: target needs columns {sorted({id_col, target_col})}")
-        for line_no, r in enumerate(reader, start=2):
-            key = r[id_col].strip()
-            if key in out:
-                raise OutputError(f"{path.name}:{line_no}: an id appears twice")
-            out[key] = r[target_col].strip()
-    return out
+    return _unique(path, ((ln, r[id_col], r[target_col]) for ln, r in csv_rows(path, {id_col, target_col})),
+                   "target")
 
 
 def _aligned(predictions: dict[str, str], targets: dict[str, str], missing_policy: str):
     """Join by id, never by row position. Extra prediction ids are an error: they are outside the
     declared evaluation population. Missing ones follow missing_policy ('error' or 'count_as_wrong')."""
-    preds = {k.strip(): v.strip() for k, v in predictions.items()}
+    preds = predictions  # already trimmed and collision-checked by read_predictions
     extra = set(preds) - set(targets)
     if extra:
         raise OutputError(f"{len(extra)} prediction ids are not in the target file (outside the evaluation population)")

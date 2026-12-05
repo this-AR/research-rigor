@@ -276,6 +276,9 @@ def validate(c: Contract) -> list[Problem]:
             out.append(Problem(f"{p}.classes", "error", "classes must list at least two distinct labels"))
         elif "positive_class" in ro and "classes" in ro and str(ro["positive_class"]) not in map(str, ro["classes"]):
             out.append(Problem(f"{p}.positive_class", "error", "positive_class must be one of classes"))
+        if "recorded_decimals" in ro and not (isinstance(ro["recorded_decimals"], int)
+                                              and 0 <= ro["recorded_decimals"] <= 12):
+            out.append(Problem(f"{p}.recorded_decimals", "error", "recorded_decimals must be an integer 0-12"))
         if "zero_division" in ro and ro["zero_division"] not in (0, 1):
             out.append(Problem(f"{p}.zero_division", "error", "zero_division must be 0 or 1"))
 
@@ -297,6 +300,9 @@ def validate(c: Contract) -> list[Problem]:
             roles = []
         for k, rule in enumerate(m.get("disjoint") or []):
             rp = f"{p}.disjoint[{k}]"
+            if isinstance(rule, dict) and rule.get("lineage") and not m.get("parent_col"):
+                out.append(Problem(f"{p}.parent_col", "error", "a lineage rule needs parent_col: without it every "
+                                   "sample would count as its own original and the rule could not fail"))
             rs = rule.get("roles") if isinstance(rule, dict) else None
             if not (isinstance(rs, list) and len(set(rs)) >= 2 and set(rs) <= set(roles)):
                 out.append(Problem(f"{rp}.roles", "error", "name at least two distinct declared roles"))

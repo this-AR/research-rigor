@@ -5,41 +5,32 @@ An overlap between roles is an observation, not a violation: it becomes a findin
 """
 from __future__ import annotations
 
-import csv
 import hashlib
 from pathlib import Path
 from typing import Any
 
 from .contract import Contract
+from .outputs import OutputError, csv_rows
 from .util import sha256_file
-
-_HASHES: dict[tuple[str, int, int], str] = {}  # (path, size, mtime_ns) -> sha256, so repeated checks stay cheap
 
 
 def file_hash(p: Path) -> str | None:
+    """Always the current bytes: no cache keyed on size or mtime, which can stay the same when content changes.
+    shortcut: rehashes every listed file on every check; add a per-check snapshot if large image sets get slow."""
     try:
-        st = p.stat()
+        return sha256_file(p) if p.is_file() else None
     except OSError:
         return None
-    if not p.is_file():
-        return None
-    key = (str(p), st.st_size, st.st_mtime_ns)
-    if key not in _HASHES:
-        try:
-            _HASHES[key] = sha256_file(p)
-        except OSError:
-            return None
-    return _HASHES[key]
 
 
 def manifests(contract: Contract) -> list[dict]:
     return [m for m in contract.data.get("manifests") or [] if isinstance(m, dict)]
 
 
-def read_rows(contract: Contract, m: dict) -> list[tuple[int, dict[str, str]]]:
-    with open(contract.input_path(m["input"]), newline="", encoding="utf-8") as f:
-        return [(line_no, {k: (v or "").strip() for k, v in r.items()})
-                for line_no, r in enumerate(csv.DictReader(f), start=2)]
+def read_rows(contract: Contract, m: dict, path: Path | None = None) -> list[tuple[int, dict[str, str]]]:
+    cols = {m[k] for k in ("sample_id", "role", "parent_col", "asset_col", "asset_sha256_col") if m.get(k)}
+    cols |= {r["column"] for r in m.get("disjoint") or [] if r.get("column")}
+    return list(csv_rows(path or contract.input_path(m["input"]), cols))
 
 
 def asset_path(contract: Contract, rel: str) -> Path:
@@ -47,17 +38,27 @@ def asset_path(contract: Contract, rel: str) -> Path:
     return p if p.is_absolute() else contract.root / p
 
 
-def asset_digest(contract: Contract, m: dict) -> dict[str, Any]:
-    """One digest over every asset the manifest lists (a missing file is part of the digest),
-    recorded with each run so that changed images make runs stale."""
+def asset_digest(contract: Contract, m: dict, manifest_path: Path) -> dict[str, Any]:
+    """One digest over every asset listed in the manifest file the run actually received (a probe's modified
+    copy, if overridden); a missing file is part of the digest. Recorded with each run so that changed
+    images make it stale."""
     h, missing, n = hashlib.sha256(), 0, 0
-    for _, r in read_rows(contract, m):
+    h.update(f"{m['asset_col']}\n".encode("utf-8"))
+    for _, r in read_rows(contract, m, manifest_path):
         rel = r.get(m["asset_col"], "")
         fh = file_hash(asset_path(contract, rel)) if rel else None
         missing += fh is None
         n += 1
         h.update(f"{rel}\0{fh}\n".encode("utf-8"))
-    return {"manifest": m["input"], "sha256": h.hexdigest(), "n_assets": n, "n_missing": missing}
+    return {"manifest": m["input"], "manifest_path": _rel(manifest_path, contract.root), "sha256": h.hexdigest(),
+            "n_assets": n, "n_missing": missing}
+
+
+def _rel(p: Path, root: Path) -> str:
+    try:
+        return p.resolve().relative_to(root.resolve()).as_posix()
+    except ValueError:
+        return str(p)
 
 
 def _f(rule, subject, status, observation, *, severity=None, action="", evidence=None, limits=None):
@@ -177,6 +178,6 @@ def check_manifests(contract: Contract) -> list[dict]:
     for m in manifests(contract):
         try:
             out += check_manifest(contract, m)
-        except (OSError, KeyError, UnicodeDecodeError) as e:
+        except (OSError, KeyError, UnicodeDecodeError, OutputError) as e:
             out.append(_f("MANIFEST", f"manifest {m.get('input')}", "error", f"could not read the manifest: {e}"))
     return out

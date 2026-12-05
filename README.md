@@ -16,7 +16,7 @@ Research Rigor makes the agent:
 4. **Test each failure on your project**: controlled input probes, exact data scans, metric recomputation, and code reading with `file:line` evidence.
 5. **Report honestly**: what was detected, what was not observed, what was inconclusive, and what wasn't checked.
 
-> **Status: alpha (0.5.0a1).**
+> **Status: alpha (0.5.1a1).**
 > - **CLI support:** CSV inputs; ranking and prediction outputs; recomputation of Recall@k and nDCG@k (ranking), accuracy, precision, recall and F1 (classification), and MAE and RMSE (regression).
 > - **Agent hosts:** the skill uses the open Agent Skills format. Blind trials so far: Claude Code subagents on two constructed projects. Other hosts are untested, and no measured improvement in agents' research decisions is claimed yet.
 > - **Scope:** it exposes violations and missing evidence. It does not certify that research is correct.

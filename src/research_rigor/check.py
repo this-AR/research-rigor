@@ -142,7 +142,14 @@ def run_check(contract: Contract) -> dict[str, Any]:
     for ref in pol.get("forbidden_model_inputs") or []:
         for oid in outs:
             findings.append(_probe_finding(contract, ref, oid))
-    for iid in pol.get("evaluation_inputs") or []:
+    # Label obligations come from every place labels are declared, not only evaluation_inputs:
+    # a metric's relevance or target names its label file whether or not that list repeats it.
+    eval_ids = list(pol.get("evaluation_inputs") or [])
+    for ro in contract.data.get("required_outputs") or []:
+        for src in (ro.get("relevance"), ro.get("target")):
+            if isinstance(src, dict) and src.get("input"):
+                eval_ids.append(src["input"])
+    for iid in dict.fromkeys(eval_ids):
         refs = label_refs(contract, iid)
         if not refs:
             findings.append(_finding("LABEL-USE", iid, "inconclusive",

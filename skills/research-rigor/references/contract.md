@@ -77,6 +77,7 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `…classes` (precision, recall, f1) | list of labels | The class vocabulary. A target or prediction outside it makes recomputation fail. |
 | `…positive_class` | one of `classes` | Required with `average: binary`. |
 | `…zero_division` | `0`, `1` | The value used when a ratio is 0/0 (e.g. no predictions of a class). |
+| `…recorded_decimals` | integer 0-12, optional | Only if the pipeline rounds the metric it writes: the recomputed value may then differ by half a unit in that decimal. Without it, the recorded value must equal the recomputed one up to floating-point noise. Applies to every recomputed metric. |
 | `…gain` (nDCG only) | `linear`, `exponential` | gain = g, or 2^g − 1. The two differ whenever grades go above 1. The ideal DCG uses every judged relevant item of the query, cut at k. |
 | `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. When declared, it is a label column: probe it too. |
 | `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
@@ -106,7 +107,7 @@ A manifest is an input table that says which samples play which role. It doesn't
 | `input` | A declared input (CSV) with one row per sample. |
 | `sample_id`, `role` | Columns holding a unique id and the sample's role. |
 | `roles` | Every role value allowed. Any other value is a finding. |
-| `parent_col` (optional) | The sample a crop, augmentation or chunk was derived from. Lineage follows it to the original. |
+| `parent_col` (required for lineage rules) | The sample a crop, augmentation or chunk was derived from; empty means the sample is an original. Lineage follows it to the original. A lineage rule without it is a contract error, since every sample would count as its own original. |
 | `asset_col` (optional) | Path of the sample's file, relative to the project root. Every listed file is checked, and hashed into each run, so a changed image makes runs stale. |
 | `asset_sha256_col` (optional) | Expected SHA-256 of each file. A mismatch is a finding. |
 | `disjoint` | Pairs (or sets) of roles that must not share a unit: `column` names the unit (e.g. `subject_id`), or `"lineage": true` requires that no sample in one role derive from the same original as a sample in another. |
@@ -124,7 +125,7 @@ Labels `[1, 0, 0, 0]` and predictions `[1, 1, 0, 0]` give accuracy 0.75, binary 
  "target": {"input": "labels", "id_col": "id", "target_col": "label"}}
 ```
 
-`predictions_csv` has columns `id,prediction`. Values are compared as trimmed strings, so `1` and `1.0` are different classes.
+`predictions_csv` has columns `id,prediction`. Ids and values are trimmed: ` b` and `b` are the same id, so both in one file is an error, as is an empty id or a row with more or fewer fields than the header. Values are compared as strings, so `1` and `1.0` are different classes.
 
 ## Rules that trip people up
 

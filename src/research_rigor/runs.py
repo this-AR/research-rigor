@@ -21,6 +21,7 @@ from typing import Any
 
 from .contract import Contract
 from .manifest import asset_digest, manifests
+from .outputs import OutputError
 from .util import atomic_write_json, new_id, now_iso, read_json, sha256_file, sha256_path
 
 PLACEHOLDER = re.compile(r"\{(input:[A-Za-z0-9_\-]+|dep:[^}]+|out|python)\}")
@@ -126,7 +127,11 @@ def execute(contract: Contract, *, overrides: dict[str, Path] | None = None,
     # a manifest lists: hashing only the CSV of paths would not notice changed images or weights.
     dep_paths = {rel: (root / rel).resolve() for rel in pipe.get("dependencies") or []}
     dep_records = [{"path": rel, "sha256": sha256_path(p) if p.exists() else None} for rel, p in dep_paths.items()]
-    asset_records = [asset_digest(contract, m) for m in manifests(contract) if m.get("asset_col")]
+    try:
+        asset_records = [asset_digest(contract, m, input_paths[m["input"]])
+                         for m in manifests(contract) if m.get("asset_col")]
+    except (OutputError, OSError, KeyError) as e:
+        raise RunError(f"cannot read a sample manifest: {e}") from None
 
     # isolated: run in a fresh folder holding only the declared code, so files the
     # program left in the project earlier (caches, stale outputs) are out of reach.
@@ -246,7 +251,11 @@ def staleness(contract: Contract, manifest: dict) -> list[str]:
     by_input = {m["input"]: m for m in manifests(contract) if m.get("asset_col")}
     for rec in manifest.get("assets", []):
         m = by_input.get(rec["manifest"])
-        if m is None or asset_digest(contract, m)["sha256"] != rec["sha256"]:
+        try:  # re-read the manifest file this run actually received, not the contract's current one
+            cur = asset_digest(contract, m, root / rec["manifest_path"])["sha256"] if m else None
+        except (OutputError, OSError, KeyError):
+            cur = None
+        if cur != rec["sha256"]:
             why.append(f"asset files listed in manifest {rec['manifest']} changed since the run")
     for o in manifest.get("outputs", []):
         if o.get("sha256"):

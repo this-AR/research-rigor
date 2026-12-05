@@ -15,7 +15,7 @@ compatibility: >-
   dependencies). Online failure research needs web access. Without either, follow
   the guided review.
 metadata:
-  version: "0.5.0a1"
+  version: "0.5.1a1"
 ---
 
 # Research Rigor
