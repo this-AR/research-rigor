@@ -70,7 +70,7 @@ The contract says what the experiment is **allowed** to do. `rigor check` report
 | `information_policy.label_columns` | `input.column`, optional | Label columns of an evaluation input when no `relevance` definition names them (e.g. a `target` column). Label use is probed on these columns; if none are known, label use is reported as inconclusive. |
 | `required_outputs[].metric` | `recall_at_k`, `ndcg_at_k` | Metrics that `check` recomputes from the run's ranking and the label file. Any other name can still be bound to a run, but its definition is reported as unchecked. |
 | `…gain` (nDCG only) | `linear`, `exponential` | gain = g, or 2^g − 1. The two differ whenever grades go above 1. The ideal DCG uses every judged relevant item of the query, cut at k. |
-| `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. |
+| `…relevance.grade_col` | column name, optional | Graded labels. Rows with grade ≤ 0 count as judged non-relevant (as in TREC qrels). Without it, every listed pair is relevant with grade 1. When declared, it is a label column: probe it too. |
 | `…aggregation` | `macro_by_query`, `micro` (Recall only) | Averaged per query, or pooled over all relevant items. |
 | `…empty_relevance_policy` | `exclude_and_count`, `count_as_zero` | How queries with no relevant items are handled. |
 | `unresolved` | list of strings | Open questions. Each one keeps the outcome at "insufficient evidence"; delete it once resolved. |

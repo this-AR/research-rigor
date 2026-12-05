@@ -51,11 +51,15 @@ def claim(c, run, *, value=1.0, decimals=4):
 
 def green_project(tmp_path):
     c = project(tmp_path)
+    # Same clean ranker, plus an nDCG that moves with the grades, so the grade probe has a positive control
+    # (Recall@10 over 6 papers is always 1.0).
+    (c.root / "pipeline.py").write_text(F.PIPELINES["ndcg"], encoding="utf-8")
     run = execute(c)
     assert claim(c, run)["status"] == "pass"
     p = run_probe(c, ["papers.abstract"], "ranking")
     q = run_probe(c, ["qrels.paper_id"], "ranking")
-    assert p["result"] == q["result"] == "no_dependence_observed"
+    g = run_probe(c, ["qrels.grade"], "ranking")
+    assert p["result"] == q["result"] == g["result"] == "no_dependence_observed"
     assert run_check(c)["exit_code"] == 0
     return c, p, q
 
@@ -301,3 +305,25 @@ def test_explicit_query_population_counts_unjudged_queries(make_project):
     # pipeline averages over its 3 judged queries (=1.0); the declared population has 4 -> 0.75
     f = claim(c, run, value=1.0)
     assert f["status"] == "finding" and f["evidence"]["recomputed"]["value"] == 0.75
+
+
+def test_declared_grade_column_is_covered_by_label_checks(tmp_path):
+    """Release follow-up: a ranker that reads only the grades must not pass on item-ID evidence."""
+    c = project(tmp_path)
+    (c.root / "pipeline.py").write_text(F.HEADER + '''
+max_grade = {}
+for row in qrels:
+    qid = row["query_id"]
+    max_grade[qid] = max(float(row["grade"]), max_grade.get(qid, 0.0))
+write({q["query_id"]: [p["paper_id"] for p in sorted(
+    papers, key=lambda p: ((1 if max_grade.get(q["query_id"], 0) > 1 else -1)
+                           * overlap(q["text"], p["title"]), p["paper_id"]))]
+       for q in queries})
+''', encoding="utf-8")
+    assert validate(c) == []
+    assert claim(c, execute(c))["status"] == "pass"
+    assert run_probe(c, ["papers.abstract"], "ranking")["result"] == "no_dependence_observed"
+    assert run_probe(c, ["qrels.paper_id"], "ranking")["result"] == "no_dependence_observed"
+    assert run_check(c)["exit_code"] == 3  # grade evidence missing: incomplete, not satisfied
+    assert run_probe(c, ["qrels.grade"], "ranking")["result"] == "dependence_detected"
+    assert run_check(c)["exit_code"] == 1

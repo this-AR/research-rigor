@@ -96,6 +96,7 @@ Record each result as `detected`, `not observed`, `inconclusive` or `not testabl
 3. **Probe** every forbidden column and every label file. Examples:
    - `rigor probe --column papers.abstract --output ranking`
    - `rigor probe --column qrels.paper_id --output ranking`
+   - `rigor probe --column qrels.grade --output ranking` (if the metric uses a grade column)
 4. **Claim** each number. Example: `rigor claim --id c1 --output primary_recall --run RUN --artifact metrics --key recall_at_10 --value 0.512 --decimals 3`. Copy the value from the artifact; never type it from memory.
 5. **Check** with `rigor check`. It and `probe` share exit codes: `0` satisfied within declared scope, `1` violation, `2` usage error, `3` insufficient evidence. Then run `rigor report --out rigor-report.md`.
 

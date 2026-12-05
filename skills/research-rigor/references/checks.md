@@ -36,7 +36,7 @@ Read this before interpreting a surprising result. Each entry says what the chec
   - JSON values that already differ between baselines (timings) are treated as noise;
   - a positive control must show that interventions reach the program: either perturbing an allowed column in the same file changes the output, or another declared output changes (e.g. the metrics move when labels are perturbed).
 - **Results:** `dependence_detected` / `no_dependence_observed` / `inconclusive`.
-- **What `check` requires:** for each forbidden column and each label column, a current probe that changed *that* column and compared *the model output behind the metric*. Every run the probe rests on (baselines, interventions, the positive control, and the modified input copies) must still exist unchanged. Otherwise the result is `not_run` or `stale`.
+- **What `check` requires:** for each forbidden column and each label column (the relevance `item_col` and `grade_col`, plus any `label_columns`), a current probe that changed *that* column and compared *the model output behind the metric*. Every run the probe rests on (baselines, interventions, the positive control, and the modified input copies) must still exist unchanged. Otherwise the result is `not_run` or `stale`.
 - **Scope:** with `pipeline.scope: inference_only`, only scoring was re-run, so the report states that training-time use was not checked.
 - **Cannot establish:**
   - non-use: a column may matter only for rows or code paths these data don't exercise;

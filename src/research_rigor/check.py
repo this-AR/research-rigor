@@ -47,8 +47,9 @@ def label_refs(contract: Contract, iid: str) -> list[str]:
             if r.split(".", 1)[0] == iid]
     for ro in contract.data.get("required_outputs") or []:
         rel = ro.get("relevance") or {}
-        if rel.get("input") == iid and rel.get("item_col"):
-            refs.append(f"{iid}.{rel['item_col']}")
+        if rel.get("input") == iid:
+            # grades are labels too: a ranker can read them without reading the item IDs
+            refs += [f"{iid}.{rel[k]}" for k in ("item_col", "grade_col") if rel.get(k)]
     return list(dict.fromkeys(refs))
 
 
