@@ -52,6 +52,7 @@ Read this before interpreting a surprising result. Each entry says what the chec
   - a positive control must show that interventions reach the program: either perturbing an allowed column in the same file changes the output, or another declared output changes (e.g. the metrics move when labels are perturbed).
 - **Results:** `dependence_detected` / `no_dependence_observed` / `inconclusive`.
 - **What `check` requires:** for each forbidden column and each label column (the relevance `item_col` and `grade_col`, a metric's `target_col` or pair `relation_col`, plus any `label_columns`), a current probe that changed *that* column and compared *the model output behind the metric*. Every run the probe rests on (baselines, interventions, the positive control, and the modified input copies) must still exist unchanged. Otherwise the result is `not_run` or `stale`.
+- **Older biometric evidence:** pair-score probes must record the current sample-identity comparison version. Older score-only probe records are `stale`; re-run them so both sample identities and scores are compared. Reversing the order of the same two samples is equivalent.
 - **Scope:** with `pipeline.scope: inference_only`, only scoring was re-run, so the report states that training-time use was not checked.
 - **Cannot establish:**
   - non-use: a column may matter only for rows or code paths these data don't exercise;
